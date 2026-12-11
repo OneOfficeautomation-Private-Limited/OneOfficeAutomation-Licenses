@@ -1,0 +1,17 @@
+{
+  "name": "@ooa-portals/licenses",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Licenses portal: licences for every end customer: accounts, installations, requests, signing, delivery and reminders",
+  "type": "module",
+  "engines": {
+    "node": ">=20.6"
+  },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@ooa-portals/portal-core": "0.1.0"
+  }
+}

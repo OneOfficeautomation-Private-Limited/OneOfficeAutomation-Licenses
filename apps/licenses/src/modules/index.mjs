@@ -1,0 +1,16 @@
+// The parts of the licenses portal. Every feature module lives in its own folder with its own switch (lib/switches.mjs).
+import { adminModule } from '@ooa-portals/portal-core/modules/admin.mjs';
+import { createSsoModule } from '@ooa-portals/portal-core/modules/sso.mjs';
+import { applySwitches } from '../lib/switches.mjs';
+import { accountsModule } from './accounts/index.mjs';
+import { homeModule } from './home/index.mjs';
+
+// Single sign-on first: when it is on, its routes answer /signin and the password pages before accounts does.
+const ssoModule = { ...createSsoModule({ status: 'active', audience: 'member', roles: ['member'] }), core: true };
+const adminCore = { ...adminModule, core: true };
+
+/** Every module, in order. Feature modules are added here (each in src/modules/<name>/). */
+export const allModules = [ssoModule, accountsModule, homeModule, adminCore];
+
+/** The modules switched on in this environment. */
+export const modulesFor = (env = {}, log = console) => applySwitches(allModules, env, log);
