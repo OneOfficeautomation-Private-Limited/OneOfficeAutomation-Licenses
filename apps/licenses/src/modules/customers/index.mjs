@@ -1,7 +1,7 @@
 // End-customer accounts (plan 6.2 module 1, named `customers` because `accounts` is the core people module): legal
 // name, country, the partner that looks after them, contacts (linked to people by e-mail) and installations. Offers
 // partners. the list of a partner's customers with their licence summary (API 3.1).
-import { html, field, select } from '@ooa-portals/portal-core/html.mjs';
+import { html, field, select, esc } from '@ooa-portals/portal-core/html.mjs';
 import { render, need, str, int, notFound, express } from '@ooa-portals/portal-core/app.mjs';
 import { now, table as tbl } from '@ooa-portals/portal-core/db.mjs';
 import { validEmail } from '@ooa-portals/portal-core/mail.mjs';
@@ -13,6 +13,7 @@ import { changes } from '../../lib/audit.mjs';
 import { needService } from '../../lib/servicekeys.mjs';
 import { partnerOf } from '../../lib/partners.mjs';
 import { iface, reachOf, sees, mayExport } from '../../lib/iface.mjs';
+import { listState, sqlPage, sqlCounts, filterGroup, listPage } from '../../lib/listpage.mjs';
 import { wantsCsv, csvLink, kv, countryOptions, countryLabel, validCountry, normEmail, actionButton } from '../../lib/bits.mjs';
 
 const CODE_RE = /^[a-z0-9][a-z0-9._-]{0,59}$/i;
@@ -50,7 +51,7 @@ export const customersModule = {
     { name: 'contact_roles', label: 'Contact roles', items: [{ code: 'main', label: 'Main contact' }, { code: 'technical', label: 'Technical' }, { code: 'billing', label: 'Billing' }, { code: 'other', label: 'Other' }] },
     { name: 'environments', label: 'Installation environments', items: [{ code: 'production', label: 'Production' }, { code: 'nonproduction', label: 'Non-production' }, { code: 'other', label: 'Other' }] },
   ],
-  menu: () => [{ href: '/customers', label: 'Customers', group: 'Customers', perm: ['customers.view', 'customers.mine'], order: 10 }],
+  menu: () => [{ href: '/customers', label: 'Customers', group: 'Customers', icon: 'building', perm: ['customers.view', 'customers.mine'], order: 10 }],
   tiles: (ctx) => [{ href: '/customers', icon: 'users', title: 'Customers', desc: has(ctx.user, 'customers.view') ? 'Customer accounts, contacts and installations' : 'Your company, its contacts and installations', perm: ['customers.view', 'customers.mine'] }],
 
   /** The interface for other modules (contract.md). */
@@ -116,32 +117,59 @@ ${field('Status', select('status', [{ value: 'active', label: 'Active' }, { valu
       : v.partner_code && !CODE_RE.test(v.partner_code) ? 'The partner code has letters, digits, dot, dash and underscore only.'
         : v.partner_email && !validEmail(v.partner_email) ? 'The partner e-mail address is not valid.' : null);
 
+    // The list (page kit, look A): search, country / partner / status filters, sort, grouped by status, numbered,
+    // paged in SQL. The scope (reach) is the first condition, so filters, counts and the CSV never go past it.
     r.get('/customers', view, async (req, res) => {
       const ctx = req.ctx;
       const reach = await reachOf(S, ctx);
-      const q = str(req.query.q, 100);
-      const where = ['1 = 1'];
-      const params = [];
-      if (!reach.staff) { if (!reach.customerIds.length) where.push('1 = 0'); else { where.push(`id IN (${reach.customerIds.map(() => '?').join(', ')})`); params.push(...reach.customerIds); } }
+      const scope = ['1 = 1'];
+      const scopeParams = [];
+      if (!reach.staff) { if (!reach.customerIds.length) scope.push('1 = 0'); else { scope.push(`id IN (${reach.customerIds.map(() => '?').join(', ')})`); scopeParams.push(...reach.customerIds); } }
+      const distinct = async (col) => (await db.all(`SELECT DISTINCT ${col} AS v FROM customers_accounts WHERE ${scope.join(' AND ')} AND ${col} IS NOT NULL AND ${col} <> '' ORDER BY ${col}`, scopeParams)).map((x) => x.v);
+      const STATUS = [{ value: 'active', label: 'Active' }, { value: 'ended', label: 'Ended' }];
+      const filters = [
+        { name: 'status', label: 'Status', options: STATUS },
+        { name: 'country', label: 'Country', options: (await distinct('country')).map((c) => ({ value: c, label: countryLabel(c) })) },
+        ...(reach.staff || reach.partner ? [{ name: 'partner', label: 'Partner', options: [{ value: 'direct', label: 'Direct' }, ...(await distinct('partner_code')).map((c) => ({ value: c, label: c }))] }] : []),
+      ];
+      const sort = { name: 'sort', label: 'Sort', options: [{ value: 'name', label: 'Name' }, { value: 'new', label: 'Newest first' }, { value: 'country', label: 'Country' }] };
+      const ORDER = { name: 'name, id', new: 'created_at DESC, id DESC', country: 'country, name, id' };
+      const state = listState(req.query, { filters, sort });
+      const where = [...scope];
+      const params = [...scopeParams];
+      const q = str(state.q, 100);
       if (q) { where.push('(name LIKE ? OR legal_name LIKE ? OR partner_code LIKE ?)'); params.push(`%${q}%`, `%${q}%`, `%${q}%`); }
-      if (req.query.country) { where.push('country = ?'); params.push(str(req.query.country, 2)); }
-      if (req.query.partner) { where.push('partner_code = ?'); params.push(str(req.query.partner, 60)); }
-      const rows = await db.all(`SELECT * FROM customers_accounts WHERE ${where.join(' AND ')} ORDER BY name LIMIT 2000`, params);
+      if (state.filters.country) { where.push('country = ?'); params.push(state.filters.country); }
+      if (state.filters.partner === 'direct') where.push("(partner_code IS NULL OR partner_code = '')");
+      else if (state.filters.partner) { where.push('partner_code = ?'); params.push(state.filters.partner); }
+      const countsWhere = [...where];
+      const countsParams = [...params];
+      if (state.filters.status) { where.push('status = ?'); params.push(state.filters.status); }
       if (wantsCsv(req)) {
         if (!mayExport(ctx, reach)) return res.status(403).type('text').send('Exports need the finance or licence manager role.');
+        const rows = await db.all(`SELECT * FROM customers_accounts WHERE ${where.join(' AND ')} ORDER BY ${ORDER[state.sort]} LIMIT 20000`, params);
         return sendCsv(res, 'customers', rows, [['Id', (x) => x.id], ['Name', (x) => x.name], ['Legal name', (x) => x.legal_name], ['Country', (x) => x.country], ['Partner', (x) => x.partner_code], ['Partner e-mail', (x) => x.partner_email], ['Status', (x) => x.status], ['Created', (x) => x.created_at]]);
       }
+      const result = await sqlPage(db, { from: 'customers_accounts', where, params, order: ORDER[state.sort], state });
+      const counts = await sqlCounts(db, { from: 'customers_accounts', where: countsWhere, params: countsParams, col: 'status' });
+      const total = await sqlCounts(db, { from: 'customers_accounts', where: scope, params: scopeParams, col: 'status' });
       render(ctx, {
         title: 'Customers', wide: true,
-        hero: heroSlim({ crumbs: [['/', 'Home'], 'Customers'], title: 'Customers', lead: reach.staff ? 'Every end customer, direct or through a partner.' : reach.partner ? `Your company and the customers of ${reach.partner.name}.` : 'Your company.', actions: has(ctx.user, 'customers.manage') ? html`<a class="btn on-navy" href="/customers/new">New customer</a>` : '' }),
-        body: html`<form class="filters" method="get" action="/customers"><input type="search" name="q" value="${q}" placeholder="Name or partner code" aria-label="Search">
-${reach.staff ? select('country', countryOptions(), req.query.country, { empty: 'Any country' }) : ''}<button class="btn secondary">Show</button><span class="spacer"></span>${csvLink(ctx)}</form>
-${table(rows, [
-    { label: 'Name', cell: (x) => html`<a href="/customers/${x.id}">${x.name}</a>` },
-    { label: 'Country', cell: (x) => countryLabel(x.country) },
-    { label: 'Partner', cell: (x) => x.partner_code ?? 'Direct' },
-    { label: 'Status', cell: (x) => x.status },
-  ], { empty: reach.staff ? 'No customers yet.' : 'No customer account is linked to your e-mail address yet. Ask the licence team.' })}`,
+        body: listPage(ctx, {
+          base: '/customers', eyebrow: 'Customers', title: 'Customers',
+          intro: reach.staff ? 'Every end customer, direct or through a partner.' : reach.partner ? `Your company and the customers of ${reach.partner.name}.` : 'Your company.',
+          badges: [`${Object.values(total).reduce((a, b) => a + b, 0)} customers`],
+          actions: String(html`${has(ctx.user, 'customers.manage') ? html`<a class="btn" href="/customers/new">New customer</a>` : ''}${csvLink(ctx)}`),
+          search: { placeholder: 'Name or partner code' }, filters, sort, state, result,
+          groups: [filterGroup('/customers', req.query, state, { label: 'Status', name: 'status', options: STATUS, counts })], groupsLabel: 'Status',
+          columns: [
+            { key: 'name', label: 'Name', width: 34, href: (x) => `/customers/${x.id}` },
+            { key: 'country', label: 'Country', width: 18, html: (x) => esc(countryLabel(x.country)) },
+            { key: 'partner_code', label: 'Partner', width: 18, html: (x) => esc(x.partner_code || 'Direct') },
+            { key: 'status', label: 'Status', width: 12, html: (x) => `<span class="ok-tag">${esc(STATUS.find((s) => s.value === x.status)?.label ?? x.status)}</span>` },
+          ],
+          empty: { title: reach.staff ? 'No customers yet.' : 'No customer account is linked to your e-mail address yet. Ask the licence team.' },
+        }),
       });
     });
 

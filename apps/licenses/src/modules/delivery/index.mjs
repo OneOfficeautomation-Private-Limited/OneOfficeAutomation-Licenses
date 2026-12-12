@@ -40,7 +40,7 @@ export const deliveryModule = {
     { key: 'licence.ready', label: 'Licence ready to download', subject: 'Your licence {{licence}} is ready', body: 'Hello,\n\nThe licence {{licence}} for {{customer}} ({{edition}}, until {{expires}}) is signed and ready.\nDownload it: {{site}}/delivery/{{licence}}\n' },
     { key: 'licence.file', label: 'Licence file by e-mail', subject: 'Licence file {{licence}}', body: 'Hello,\n\nHere is the licence {{licence}} for {{customer}}. Save the text between the lines as {{licence}}.lic.\n\n----------\n{{file}}\n----------\n\nSHA-256 of the file: {{sha256}}\n\nHow to install:\n{{howto}}\n' },
   ],
-  menu: () => [{ href: '/delivery', label: 'Downloads', group: 'Licences', perm: 'delivery.log', order: 45 }],
+  menu: () => [{ href: '/delivery', label: 'Downloads', icon: 'download', group: 'Licences', perm: 'delivery.log', order: 45 }],
 
   listen(S, on) {
     on('licence.registered', async (p) => {

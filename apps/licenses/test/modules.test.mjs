@@ -51,3 +51,19 @@ test('switches: <NAME>=off takes a feature module out, core parts stay', () => {
   const everythingOff = Object.fromEntries(allModules.map((m) => [switchName(m), 'off']));
   assert.deepEqual(modulesFor(everythingOff, { warn() {} }).map((x) => x.id), coreIds);
 });
+
+test('every menu entry has an icon from the shared frame (the folded rail shows only icons)', async () => {
+  const { ICON } = await import('@ooa-portals/portal-frame/frame.mjs');
+  const can = () => true;
+  const ctx = { user: { access: { grants: { get: () => new Set(['all']) } } }, S: { enabled: { has: () => true } }, has: can };
+  for (const m of allModules.filter((x) => !x.core && typeof x.menu === 'function')) {
+    for (const it of m.menu(ctx) ?? []) assert.ok(ICON[it.icon], `${m.id}: ${it.label} has no icon`);
+  }
+});
+
+test('every built-in role says which shared role it is', async () => {
+  const { sharedRoleOf } = await import('@ooa-portals/portal-frame/roles.mjs');
+  const { R } = await import('../src/lib/roles.mjs');
+  assert.deepEqual(Object.values(R).map((r) => sharedRoleOf(r).code), ['staff', 'staff', 'staff', 'member']);
+  assert.equal(sharedRoleOf({ code: 'admin' }).code, 'portal_admin');
+});

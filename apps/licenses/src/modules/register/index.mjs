@@ -2,12 +2,13 @@
 // asked for it and who approved it, its versions (renewals, more seats) and "replaced by" links. Signed files come
 // from the signing module (event licence.signed) or are uploaded here by hand; both pass the same checks. A delivered
 // licence cannot be switched off (the product checks it offline): it can only be marked replaced or withdrawn.
-import { html, field, select } from '@ooa-portals/portal-core/html.mjs';
+import { html, field, select, esc } from '@ooa-portals/portal-core/html.mjs';
 import { render, need, str, notFound } from '@ooa-portals/portal-core/app.mjs';
 import { now, table as tbl } from '@ooa-portals/portal-core/db.mjs';
 import { has } from '@ooa-portals/portal-core/rbac.mjs';
 import { form, button, table, heroSlim, textarea, input } from '@ooa-portals/portal-core/ui.mjs';
 import { sendCsv } from '../../lib/csv.mjs';
+import { listState, sqlPage, filterGroup, listPage, inList } from '../../lib/listpage.mjs';
 import { R } from '../../lib/roles.mjs';
 import { changes } from '../../lib/audit.mjs';
 import { iface, reachOf, sees, customerWhere, mayExport } from '../../lib/iface.mjs';
@@ -50,7 +51,7 @@ export const registerModule = {
     { ...R.member, grants: { 'licences.mine': 'all' } },
   ],
   lists: [editionsList],
-  menu: () => [{ href: '/licences', label: 'Licences', group: 'Licences', perm: ['licences.view', 'licences.mine'], order: 20 }],
+  menu: () => [{ href: '/licences', label: 'Licences', group: 'Licences', icon: 'key', perm: ['licences.view', 'licences.mine'], order: 20 }],
   tiles: () => [{ href: '/licences', icon: 'key', title: 'Licences', desc: 'Every licence with its seats, dates and signed file', perm: ['licences.view', 'licences.mine'] }],
 
   api(S) {
@@ -116,39 +117,85 @@ export const registerModule = {
     const view = need(['licences.view', 'licences.mine']);
     const manage = need('licences.manage');
 
+    // The register list (page kit, look A): search, state / edition / customer / expiry filters, sort, grouped by state,
+    // numbered, paged in SQL. A licence's state comes from its dates (stateOf); stateWhere says the same in SQL.
+    const stateWhere = async (st, t = today()) => {
+      if (st === 'replaced' || st === 'withdrawn') return { sql: 'status = ?', params: [st] };
+      const soon = addDays(t, 30);
+      if (st === 'active') return { sql: "status = 'active' AND expires > ?", params: [soon] };
+      if (st === 'expiring') return { sql: "status = 'active' AND expires >= ? AND expires <= ?", params: [t, soon] };
+      // grace or expired: only licences that ended within the longest grace can still be in grace
+      const most = Number((await db.get("SELECT MAX(grace_days) AS n FROM register_licences WHERE status = 'active'"))?.n ?? 0);
+      const near = await db.all("SELECT id, status, expires, grace_days FROM register_licences WHERE status = 'active' AND expires < ? AND expires >= ?", [t, addDays(t, -Math.max(0, most))]);
+      const grace = near.filter((l) => stateOf(l, t) === 'grace').map((l) => Number(l.id));
+      const ids = inList('id', grace, { not: st === 'expired' });
+      return { sql: `status = 'active' AND expires < ? AND ${ids.sql}`, params: [t, ...ids.params] };
+    };
+    const STATES = Object.entries(STATE_LABELS).map(([value, label]) => ({ value, label }));
+    const EXPIRY = [{ value: 'past', label: 'Already ended' }, { value: '30', label: 'In the next 30 days' }, { value: '90', label: 'In the next 90 days' }, { value: '365', label: 'In the next year' }];
+    const ORDER = { new: 'created_at DESC, id DESC', expires: 'expires, id', customer: 'customer_name, expires, id' };
+
     r.get('/licences', view, async (req, res) => {
       const ctx = req.ctx;
       const reach = await reachOf(S, ctx);
       const w = customerWhere(reach, 'customer_id');
+      const editions = await S.lists.items('editions', { all: true });
+      const customers = (await db.all(`SELECT DISTINCT customer_id AS id, customer_name AS name FROM register_licences WHERE ${w.sql} AND customer_id IS NOT NULL ORDER BY customer_name`, w.params))
+        .filter((c, i, a) => a.findIndex((x) => Number(x.id) === Number(c.id)) === i);
+      const filters = [
+        { name: 'state', label: 'State', options: STATES },
+        { name: 'edition', label: 'Edition', options: editions.map((e) => ({ value: e.code, label: e.label })) },
+        { name: 'customer', label: 'Customer', options: customers.map((c) => ({ value: String(c.id), label: c.name })) },
+        { name: 'expiry', label: 'Expires', options: EXPIRY },
+      ];
+      const sort = { name: 'sort', label: 'Sort', options: [{ value: 'new', label: 'Newest first' }, { value: 'expires', label: 'Expires soonest' }, { value: 'customer', label: 'Customer' }] };
+      const state = listState(req.query, { filters, sort });
       const where = [w.sql];
       const params = [...w.params];
-      const q = str(req.query.q, 100);
+      const q = str(state.q, 100);
       if (q) { where.push('(licence_id LIKE ? OR customer_name LIKE ? OR install_id LIKE ?)'); params.push(`%${q}%`, `%${q}%`, `%${q}%`); }
-      if (req.query.customer) { where.push('customer_id = ?'); params.push(Number(req.query.customer) || 0); }
-      if (req.query.edition) { where.push('edition = ?'); params.push(str(req.query.edition, 60)); }
-      let rows = (await db.all(`SELECT * FROM register_licences WHERE ${where.join(' AND ')} ORDER BY created_at DESC, id DESC LIMIT 5000`, params)).map(row);
-      const st = str(req.query.state, 20);
-      if (st) rows = rows.filter((l) => stateOf(l) === st);
+      if (state.filters.customer) { where.push('customer_id = ?'); params.push(Number(state.filters.customer) || 0); }
+      if (state.filters.edition) { where.push('edition = ?'); params.push(state.filters.edition); }
+      const t = today();
+      if (state.filters.expiry === 'past') { where.push('expires < ?'); params.push(t); }
+      else if (state.filters.expiry) { where.push('expires >= ? AND expires <= ?'); params.push(t, addDays(t, Number(state.filters.expiry))); }
+      const counts = {};
+      for (const s of STATES) {
+        const sw = await stateWhere(s.value, t);
+        counts[s.value] = Number((await db.get(`SELECT COUNT(*) AS n FROM register_licences WHERE ${[...where, sw.sql].join(' AND ')}`, [...params, ...sw.params]))?.n ?? 0);
+      }
+      if (state.filters.state) { const sw = await stateWhere(state.filters.state, t); where.push(sw.sql); params.push(...sw.params); }
       if (wantsCsv(req)) {
         if (!mayExport(ctx, reach)) return res.status(403).type('text').send('Exports need the finance or licence manager role.');
+        const rows = (await db.all(`SELECT * FROM register_licences WHERE ${where.join(' AND ')} ORDER BY ${ORDER[state.sort]} LIMIT 20000`, params)).map(row);
         return sendCsv(res, 'licences', rows, [
-          ['Licence', (l) => l.licence_id], ['Customer', (l) => l.customer_name], ['Edition', (l) => l.edition], ...SEAT_TYPES.map((t) => [SEAT_LABELS[t], (l) => l.seats[t] ?? 0]),
+          ['Licence', (l) => l.licence_id], ['Customer', (l) => l.customer_name], ['Edition', (l) => l.edition], ...SEAT_TYPES.map((x) => [SEAT_LABELS[x], (l) => l.seats[x] ?? 0]),
           ['Issued', (l) => l.issued], ['Expires', (l) => l.expires], ['Grace days', (l) => l.grace_days], ['Install id', (l) => l.install_id], ['State', (l) => STATE_LABELS[stateOf(l)]],
           ['Version', (l) => l.version], ['Replaces', (l) => l.replaces], ['Replaced by', (l) => l.replaced_by], ['SHA-256', (l) => l.sha256], ['Requested by', (l) => l.requested_by], ['Approved by', (l) => l.approved_by],
         ]);
       }
-      const editions = await S.lists.items('editions');
+      const result = await sqlPage(db, { from: 'register_licences', where, params, order: ORDER[state.sort], state });
+      result.rows = result.rows.map(row);
+      const all = Number((await db.get(`SELECT COUNT(*) AS n FROM register_licences WHERE ${w.sql}`, w.params))?.n ?? 0);
       render(ctx, {
         title: 'Licences', wide: true,
-        hero: heroSlim({ crumbs: [['/', 'Home'], 'Licences'], title: 'Licences', lead: reach.staff ? 'Every licence issued.' : 'The licences of your company and the customers you look after.', actions: has(ctx.user, 'licences.manage') ? html`<a class="btn on-navy" href="/licences/upload">Upload a signed file</a>` : '' }),
-        body: html`<form class="filters" method="get" action="/licences"><input type="search" name="q" value="${q}" placeholder="Licence, customer or install id" aria-label="Search">
-${select('edition', editions.map((e) => ({ value: e.code, label: e.label })), req.query.edition, { empty: 'Any edition' })}
-${select('state', Object.entries(STATE_LABELS).map(([value, label]) => ({ value, label })), st, { empty: 'Any state' })}
-${req.query.customer ? html`<input type="hidden" name="customer" value="${req.query.customer}">` : ''}<button class="btn secondary">Show</button><span class="spacer"></span>${csvLink(ctx)}</form>
-${table(rows, [
-    { label: 'Licence', cell: (l) => html`<a class="mono" href="/licences/${l.licence_id}">${l.licence_id}</a>` }, { label: 'Customer', cell: (l) => l.customer_name },
-    { label: 'Edition', cell: (l) => l.edition }, { label: 'Seats', num: true, cell: (l) => l.seat_total }, { label: 'Expires', cell: (l) => day(l.expires) }, { label: 'State', cell: (l) => stateBadge(l) },
-  ], { empty: reach.staff ? 'No licences yet.' : 'No licences for your company yet.' })}`,
+        body: listPage(ctx, {
+          base: '/licences', eyebrow: 'Licences', title: 'Licences',
+          intro: reach.staff ? 'Every licence issued.' : 'The licences of your company and the customers you look after.',
+          badges: [`${all} licences`],
+          actions: String(html`${has(ctx.user, 'licences.manage') ? html`<a class="btn" href="/licences/upload">Upload a signed file</a>` : ''}${csvLink(ctx)}`),
+          search: { placeholder: 'Licence, customer or install id' }, filters, sort, state, result,
+          groups: [filterGroup('/licences', req.query, state, { label: 'State', name: 'state', options: STATES, counts })], groupsLabel: 'State',
+          columns: [
+            { key: 'licence_id', label: 'Licence', width: 18, cls: 'mono', href: (l) => `/licences/${l.licence_id}` },
+            { key: 'customer_name', label: 'Customer', width: 26 },
+            { key: 'edition', label: 'Edition', width: 14 },
+            { key: 'seat_total', label: 'Seats', width: 8, cls: 'num' },
+            { key: 'expires', label: 'Expires', width: 14, html: (l) => esc(day(l.expires)) },
+            { key: 'state', label: 'State', width: 14, html: (l) => String(stateBadge(l)) },
+          ],
+          empty: { title: reach.staff ? 'No licences yet.' : 'No licences for your company yet.' },
+        }),
       });
     });
 
