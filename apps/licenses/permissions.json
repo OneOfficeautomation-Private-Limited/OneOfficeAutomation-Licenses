@@ -1,0 +1,315 @@
+{
+  "roles": [
+    {
+      "code": "member",
+      "name": "Member",
+      "shared": "member",
+      "grants": {
+        "customers.mine": "all",
+        "licences.mine": "all",
+        "requests.raise": "all",
+        "partnerview.use": "all",
+        "usage.upload": "all"
+      }
+    },
+    {
+      "code": "licence_finance",
+      "name": "Licence finance",
+      "shared": "staff",
+      "grants": {
+        "customers.view": "all",
+        "licences.view": "all",
+        "licences.export": "all",
+        "requests.view": "all",
+        "delivery.log": "all",
+        "reports.view": "all"
+      }
+    },
+    {
+      "code": "licence_manager",
+      "name": "Licence manager",
+      "shared": "staff",
+      "grants": {
+        "customers.view": "all",
+        "customers.manage": "all",
+        "licences.view": "all",
+        "licences.manage": "all",
+        "licences.export": "all",
+        "requests.view": "all",
+        "requests.raise": "all",
+        "requests.approve": "all",
+        "signing.view": "all",
+        "signing.manage": "all",
+        "delivery.log": "all",
+        "reminders.manage": "all",
+        "usage.upload": "all",
+        "reports.view": "all"
+      }
+    },
+    {
+      "code": "licence_support",
+      "name": "Licence support",
+      "shared": "staff",
+      "grants": {
+        "customers.view": "all",
+        "licences.view": "all",
+        "requests.view": "all",
+        "requests.raise": "all",
+        "signing.view": "all",
+        "delivery.log": "all",
+        "reports.view": "all"
+      }
+    },
+    {
+      "code": "admin",
+      "name": "Administrator",
+      "shared": "portal_admin",
+      "grants": {
+        "users.approve": "all",
+        "users.manage": "all",
+        "customers.view": "all",
+        "customers.manage": "all",
+        "licences.view": "all",
+        "licences.manage": "all",
+        "licences.export": "all",
+        "requests.view": "all",
+        "requests.raise": "all",
+        "requests.approve": "all",
+        "signing.view": "all",
+        "signing.manage": "all",
+        "delivery.log": "all",
+        "reminders.manage": "all",
+        "usage.upload": "all",
+        "reports.view": "all",
+        "integrations.manage": "all",
+        "admin.settings": "all",
+        "admin.lists": "all",
+        "admin.roles": "all",
+        "admin.modules": "all",
+        "audit.view": "all",
+        "mail.manage": "all",
+        "access.view": "all"
+      }
+    }
+  ],
+  "permissions": [
+    {
+      "key": "customers.manage",
+      "label": "Add and change customer accounts, contacts and installations",
+      "group": "Licences",
+      "scopes": [
+        "all"
+      ]
+    },
+    {
+      "key": "customers.mine",
+      "label": "See own customer accounts (customers and partners)",
+      "group": "Licences",
+      "scopes": [
+        "all"
+      ]
+    },
+    {
+      "key": "customers.view",
+      "label": "See every customer account",
+      "group": "Licences",
+      "scopes": [
+        "all"
+      ]
+    },
+    {
+      "key": "delivery.log",
+      "label": "See the download log of every licence",
+      "group": "Licences",
+      "scopes": [
+        "all"
+      ]
+    },
+    {
+      "key": "licences.export",
+      "label": "Export every list and report to CSV (staff)",
+      "group": "Licences",
+      "scopes": [
+        "all"
+      ]
+    },
+    {
+      "key": "licences.manage",
+      "label": "Upload signed files by hand, mark licences replaced or withdrawn",
+      "group": "Licences",
+      "scopes": [
+        "all"
+      ]
+    },
+    {
+      "key": "licences.mine",
+      "label": "See own licences (customers and partners)",
+      "group": "Licences",
+      "scopes": [
+        "all"
+      ]
+    },
+    {
+      "key": "licences.view",
+      "label": "See every licence (staff)",
+      "group": "Licences",
+      "scopes": [
+        "all"
+      ]
+    },
+    {
+      "key": "partnerview.use",
+      "label": "Open the partner view (partner people)",
+      "group": "Licences",
+      "scopes": [
+        "all"
+      ]
+    },
+    {
+      "key": "reminders.manage",
+      "label": "See sent reminders, change reminder settings, send now",
+      "group": "Licences",
+      "scopes": [
+        "all"
+      ]
+    },
+    {
+      "key": "reports.view",
+      "label": "See the licence reports",
+      "group": "Licences",
+      "scopes": [
+        "all"
+      ]
+    },
+    {
+      "key": "requests.approve",
+      "label": "Approve or decline requests",
+      "group": "Licences",
+      "scopes": [
+        "all"
+      ]
+    },
+    {
+      "key": "requests.raise",
+      "label": "Ask for licences (for own customers)",
+      "group": "Licences",
+      "scopes": [
+        "all"
+      ]
+    },
+    {
+      "key": "requests.view",
+      "label": "See every request (staff)",
+      "group": "Licences",
+      "scopes": [
+        "all"
+      ]
+    },
+    {
+      "key": "signing.manage",
+      "label": "Add and switch off signing devices, cancel queue items",
+      "group": "Licences",
+      "scopes": [
+        "all"
+      ]
+    },
+    {
+      "key": "signing.view",
+      "label": "See the signing queue and devices",
+      "group": "Licences",
+      "scopes": [
+        "all"
+      ]
+    },
+    {
+      "key": "usage.upload",
+      "label": "Upload usage exports (own customers)",
+      "group": "Licences",
+      "scopes": [
+        "all"
+      ]
+    },
+    {
+      "key": "users.approve",
+      "label": "Approve sign-ups and place people in organisations",
+      "group": "People",
+      "scopes": [
+        "all"
+      ]
+    },
+    {
+      "key": "users.manage",
+      "label": "Add, change and switch off people, give roles",
+      "group": "People",
+      "scopes": [
+        "company",
+        "partner",
+        "all"
+      ]
+    },
+    {
+      "key": "access.view",
+      "label": "See who has access and the permission table",
+      "group": "Setup",
+      "scopes": [
+        "all"
+      ]
+    },
+    {
+      "key": "admin.lists",
+      "label": "Change lists",
+      "group": "Setup",
+      "scopes": [
+        "all"
+      ]
+    },
+    {
+      "key": "admin.modules",
+      "label": "Switch parts on and off",
+      "group": "Setup",
+      "scopes": [
+        "all"
+      ]
+    },
+    {
+      "key": "admin.roles",
+      "label": "Change roles and permissions",
+      "group": "Setup",
+      "scopes": [
+        "all"
+      ]
+    },
+    {
+      "key": "admin.settings",
+      "label": "Change settings",
+      "group": "Setup",
+      "scopes": [
+        "all"
+      ]
+    },
+    {
+      "key": "audit.view",
+      "label": "Read the audit log",
+      "group": "Setup",
+      "scopes": [
+        "all"
+      ]
+    },
+    {
+      "key": "integrations.manage",
+      "label": "Manage webhooks and read-API keys",
+      "group": "Setup",
+      "scopes": [
+        "all"
+      ]
+    },
+    {
+      "key": "mail.manage",
+      "label": "Change mail texts, see the outbox",
+      "group": "Setup",
+      "scopes": [
+        "all"
+      ]
+    }
+  ]
+}

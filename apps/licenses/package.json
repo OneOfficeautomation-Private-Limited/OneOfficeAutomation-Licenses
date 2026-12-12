@@ -10,7 +10,8 @@
   "scripts": {
     "start": "node src/server.mjs",
     "test": "node --test --test-concurrency=1 test/*.test.mjs",
-    "seed:sample": "node scripts/seed-sample.mjs"
+    "seed:sample": "node scripts/seed-sample.mjs",
+    "permissions": "node scripts/write-permissions.mjs"
   },
   "dependencies": {
     "@ooa-portals/portal-core": "0.1.0",
