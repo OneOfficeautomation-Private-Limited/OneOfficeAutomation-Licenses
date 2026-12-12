@@ -34,7 +34,7 @@ export const usageModule = {
   }],
   permissions: [{ key: 'usage.upload', label: 'Upload usage exports (own customers)', group: 'Licences' }],
   roles: [{ ...R.member, grants: { 'usage.upload': 'all' } }, { code: 'admin', grants: { 'usage.upload': 'all' } }, { ...R.licence_manager, grants: { 'usage.upload': 'all' } }],
-  menu: () => [{ href: '/usage', label: 'Usage', perm: ['usage.upload', 'licences.view'], order: 55 }],
+  menu: () => [{ href: '/usage', label: 'Usage', group: 'Licences', perm: ['usage.upload', 'licences.view'], order: 55 }],
 
   routes(r, S) {
     const db = S.db;

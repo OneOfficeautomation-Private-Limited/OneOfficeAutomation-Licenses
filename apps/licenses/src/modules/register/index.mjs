@@ -50,7 +50,7 @@ export const registerModule = {
     { ...R.member, grants: { 'licences.mine': 'all' } },
   ],
   lists: [editionsList],
-  menu: () => [{ href: '/licences', label: 'Licences', perm: ['licences.view', 'licences.mine'], order: 20 }],
+  menu: () => [{ href: '/licences', label: 'Licences', group: 'Licences', perm: ['licences.view', 'licences.mine'], order: 20 }],
   tiles: () => [{ href: '/licences', icon: 'key', title: 'Licences', desc: 'Every licence with its seats, dates and signed file', perm: ['licences.view', 'licences.mine'] }],
 
   api(S) {

@@ -16,7 +16,7 @@ export const partnerviewModule = {
   name: 'Partner view',
   permissions: [{ key: 'partnerview.use', label: 'Open the partner view (partner people)', group: 'Licences' }],
   roles: [{ ...R.member, grants: { 'partnerview.use': 'all' } }],
-  menu: () => [{ href: '/partner', label: 'My customers', perm: 'partnerview.use', order: 15 }],
+  menu: () => [{ href: '/partner', label: 'My customers', group: 'Customers', perm: 'partnerview.use', order: 15 }],
   tiles: () => [{ href: '/partner', icon: 'globe', title: 'My customers (partners)', desc: 'The customers your company looks after, their licences and requests', perm: 'partnerview.use' }],
 
   routes(r, S) {

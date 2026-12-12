@@ -68,7 +68,7 @@ export const requestsModule = {
     { key: 'request.approved', label: 'Request approved', subject: 'Licence request {{ref}} approved', body: 'Hello,\n\nYour licence request {{ref}} for {{customer}} is approved as {{licence}}. You can download the file as soon as it is signed: {{site}}/requests/{{ref}}\n' },
     { key: 'request.declined', label: 'Request declined', subject: 'Licence request {{ref}} declined', body: 'Hello,\n\nYour licence request {{ref}} for {{customer}} was declined.\n\nReason: {{reason}}\n\n{{site}}/requests/{{ref}}\n' },
   ],
-  menu: () => [{ href: '/requests', label: 'Requests', perm: ['requests.view', 'requests.raise'], order: 30 }],
+  menu: () => [{ href: '/requests', label: 'Requests', group: 'Licences', perm: ['requests.view', 'requests.raise'], order: 30 }],
   tiles: () => [{ href: '/requests', icon: 'inbox', title: 'Requests', desc: 'New licences, renewals and more seats', perm: ['requests.view', 'requests.raise'] }],
 
   api(S) {

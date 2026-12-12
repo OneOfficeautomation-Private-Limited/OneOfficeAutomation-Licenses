@@ -52,7 +52,7 @@ export const signingModule = {
     { ...R.licence_manager, grants: { 'signing.view': 'all', 'signing.manage': 'all' } },
     { ...R.licence_support, grants: { 'signing.view': 'all' } },
   ],
-  menu: () => [{ href: '/signing', label: 'Signing', perm: 'signing.view', order: 40 }],
+  menu: () => [{ href: '/signing', label: 'Signing', group: 'Licences', perm: 'signing.view', order: 40 }],
   tiles: () => [{ href: '/signing', icon: 'shield', title: 'Signing', desc: 'Approved licences waiting for the owner\'s PC, and its devices', perm: 'signing.view' }],
   jobs: [{ name: 'tidy', every: 3600000, run: async (S) => {
     await S.db.run('DELETE FROM signing_challenges WHERE expires_at < ?', [now(new Date(Date.now() - 86400000))]);
