@@ -36,15 +36,18 @@ export function treeFromMenu(menu, { home = '/', last = ['Admin'] } = {}) {
   return [...top, ...ordered.map((n) => ({ group: n, items: groups.get(n) }))];
 }
 
-/** The tree entry for the page shown: the longest address the path starts with ("/" only on the home page). */
+/** The tree entry for the page shown: the longest address the path starts with ("/" only on the home page). An entry
+ *  with a query (/items?kind=template) is current only when the page's address has those values too. */
 export function currentHref(tree, path) {
   let best = null;
-  const p = String(path ?? '');
+  const [p, qs = ''] = String(path ?? '').split('?');
+  const have = new URLSearchParams(qs);
   const visit = (it) => {
     const h = it.href;
     if (!h || /^https?:/.test(h)) return;
-    const base = h.split('?')[0];
-    const hit = base === '/' ? p === '/' : p === base || p.startsWith(`${base}/`) || h === p;
+    const [base, hq] = h.split('?');
+    const queryOk = !hq || [...new URLSearchParams(hq)].every(([k, v]) => have.get(k) === v);
+    const hit = queryOk && (base === '/' ? p === '/' : p === base || p.startsWith(`${base}/`));
     if (hit && (!best || h.length > best.length)) best = h;
   };
   for (const it of tree ?? []) { if (it.items) it.items.forEach(visit); else visit(it); }
@@ -63,7 +66,7 @@ export function crumbsFor(tree, path, { portal, home = '/', title } = {}) {
       } else if (it.href === cur) out.push({ label: it.label, href: it.href });
     }
   }
-  if (title && !out.some((c) => c.label === title) && path !== home) out.push({ label: title });
+  if (title && !out.some((c) => c.label === title) && String(path ?? '').split('?')[0] !== home) out.push({ label: title });
   delete out[out.length - 1].href;
   return out;
 }

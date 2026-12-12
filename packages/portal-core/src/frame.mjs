@@ -18,7 +18,8 @@ export async function frameDetail(db, u) {
   return [org?.name, role].filter(Boolean).join(' · ');
 }
 
-/** The page body in the frame. content: the trusted HTML of the page (hero, flash and main). */
+/** The page body in the frame. content: the trusted HTML of the page (hero, flash and main). A portal may set
+ *  ctx.frameDetail to say better who the person is (partners: the partner company and partner role). */
 export function framePage(ctx, { title, content, next = '', actions = '' }) {
   const site = ctx.S?.config?.site ?? {};
   const portal = site.label ?? 'Portal';
@@ -26,10 +27,10 @@ export function framePage(ctx, { title, content, next = '', actions = '' }) {
   return renderFrame({
     portal,
     home: '/',
-    path: ctx.path ?? '/',
+    path: ctx.req?.originalUrl ?? ctx.path ?? '/',
     title,
     tree: treeFromMenu(ctx.menu ?? []),
-    user: u ? { name: u.name, detail: u.frameDetail ?? '' } : null,
+    user: u ? { name: u.name, detail: ctx.frameDetail ?? u.frameDetail ?? '' } : null,
     accountHref: '/me',
     signOut: { action: '/signout', csrf: ctx.csrf ?? '' },
     signInHref: `/signin${next}`,
