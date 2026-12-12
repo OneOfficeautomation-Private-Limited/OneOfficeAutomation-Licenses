@@ -4,13 +4,14 @@
 // format, the Ed25519 signature over the payload bytes with the product's public key, and every term against the
 // queue item. A good file goes to the register (event licence.signed); a bad one is refused (422) and logged.
 import { randomBytes, verify as edVerify } from 'node:crypto';
-import { html, field } from '@ooa-portals/portal-core/html.mjs';
+import { html, field, esc } from '@ooa-portals/portal-core/html.mjs';
 import { render, need, str, int, notFound } from '@ooa-portals/portal-core/app.mjs';
 import { now, toDate, table as tbl } from '@ooa-portals/portal-core/db.mjs';
 import { has } from '@ooa-portals/portal-core/rbac.mjs';
 import { sha256, rateLimiter } from '@ooa-portals/portal-core/auth.mjs';
 import { form, input, button, table, heroSlim, textarea, badge, when } from '@ooa-portals/portal-core/ui.mjs';
 import { sendCsv } from '../../lib/csv.mjs';
+import { listState, sqlPage, sqlCounts, filterGroup, listPage } from '../../lib/listpage.mjs';
 import { R } from '../../lib/roles.mjs';
 import { changes } from '../../lib/audit.mjs';
 import { jsonBody, fail, bearer } from '../../lib/api.mjs';
@@ -52,7 +53,7 @@ export const signingModule = {
     { ...R.licence_manager, grants: { 'signing.view': 'all', 'signing.manage': 'all' } },
     { ...R.licence_support, grants: { 'signing.view': 'all' } },
   ],
-  menu: () => [{ href: '/signing', label: 'Signing', group: 'Licences', perm: 'signing.view', order: 40 }],
+  menu: () => [{ href: '/signing', label: 'Signing', icon: 'pen', group: 'Licences', perm: 'signing.view', order: 40 }],
   tiles: () => [{ href: '/signing', icon: 'shield', title: 'Signing', desc: 'Approved licences waiting for the owner\'s PC, and its devices', perm: 'signing.view' }],
   jobs: [{ name: 'tidy', every: 3600000, run: async (S) => {
     await S.db.run('DELETE FROM signing_challenges WHERE expires_at < ?', [now(new Date(Date.now() - 86400000))]);
@@ -184,26 +185,48 @@ export const signingModule = {
     // ---- staff pages ----
     const viewPerm = need('signing.view');
     const manage = need('signing.manage');
+    // The queue (page kit, look A): search, state filter, sort, grouped by state, numbered, paged in SQL.
     r.get('/signing', viewPerm, async (req, res) => {
       const ctx = req.ctx;
-      const status = QUEUE_STATES[req.query.status] ? req.query.status : null;
-      const rows = await db.all(`SELECT * FROM signing_queue${status ? ' WHERE status = ?' : ''} ORDER BY id DESC LIMIT 2000`, status ? [status] : []);
+      const STATE_OPTS = Object.entries(QUEUE_STATES).map(([value, label]) => ({ value, label }));
+      const filters = [{ name: 'status', label: 'State', options: STATE_OPTS }];
+      const sort = { name: 'sort', label: 'Sort', options: [{ value: 'new', label: 'Newest first' }, { value: 'old', label: 'Oldest first' }] };
+      const ORDER = { new: 'id DESC', old: 'id' };
+      const state = listState(req.query, { filters, sort });
+      const where = ['1 = 1'];
+      const params = [];
+      const q = str(state.q, 100);
+      if (q) { where.push('(licence_id LIKE ? OR request_ref LIKE ? OR summary LIKE ?)'); params.push(`%${q}%`, `%${q}%`, `%${q}%`); }
+      const counts = await sqlCounts(db, { from: 'signing_queue', where, params, col: 'status' });
+      if (state.filters.status) { where.push('status = ?'); params.push(state.filters.status); }
       if (wantsCsv(req)) {
         if (!mayExport(ctx, await reachOf(S, ctx))) return res.status(403).type('text').send('Exports need the finance or licence manager role.');
-        return sendCsv(res, 'signing-queue', rows, [['Queue id', (q) => q.id], ['Request', (q) => q.request_ref], ['Licence', (q) => q.licence_id], ['Summary', (q) => q.summary], ['State', (q) => QUEUE_STATES[q.status]],
-          ['Refused uploads', (q) => q.refusals], ['SHA-256', (q) => q.sha256], ['Signed', (q) => q.signed_at], ['Source', (q) => q.source], ['Queued', (q) => q.created_at]]);
+        const rows = await db.all(`SELECT * FROM signing_queue WHERE ${where.join(' AND ')} ORDER BY ${ORDER[state.sort]} LIMIT 20000`, params);
+        return sendCsv(res, 'signing-queue', rows, [['Queue id', (x) => x.id], ['Request', (x) => x.request_ref], ['Licence', (x) => x.licence_id], ['Summary', (x) => x.summary], ['State', (x) => QUEUE_STATES[x.status]],
+          ['Refused uploads', (x) => x.refusals], ['SHA-256', (x) => x.sha256], ['Signed', (x) => x.signed_at], ['Source', (x) => x.source], ['Queued', (x) => x.created_at]]);
       }
+      const result = await sqlPage(db, { from: 'signing_queue', where, params, order: ORDER[state.sort], state });
       const mng = has(ctx.user, 'signing.manage');
       render(ctx, {
         title: 'Signing', wide: true,
-        hero: heroSlim({ crumbs: [['/', 'Home'], 'Signing'], title: 'Signing queue', lead: 'Approved licences wait here until "ooa license sync" on the owner\'s PC signs them. The vendor key never comes to this site.', actions: html`<a class="btn on-navy" href="/signing/devices">Devices</a>` }),
-        body: html`<form class="filters" method="get" action="/signing"><select name="status" aria-label="State"><option value="">Any state</option>${Object.entries(QUEUE_STATES).map(([v, l]) => html`<option value="${v}"${v === status ? html` selected` : ''}>${l}</option>`)}</select><button class="btn secondary">Show</button><span class="spacer"></span>${csvLink(ctx)}</form>
-${table(rows, [
-    { label: 'Queue id', num: true, cell: (q) => q.id }, { label: 'Licence', cell: (q) => (q.status === 'signed' && S.enabled.has('register') ? html`<a class="mono" href="/licences/${q.licence_id}">${q.licence_id}</a>` : html`<span class="mono">${q.licence_id}</span>`) },
-    { label: 'Request', cell: (q) => (q.request_ref && S.enabled.has('requests') ? html`<a href="/requests/${q.request_ref}">${q.request_ref}</a>` : q.request_ref ?? '') }, { label: 'Summary', cell: (q) => q.summary },
-    { label: 'State', cell: (q) => badge(QUEUE_STATES[q.status] ?? q.status, q.status === 'signed' ? 'ok' : q.status === 'waiting' ? 'warn' : '') }, { label: 'Refused', num: true, cell: (q) => q.refusals },
-    ...(mng ? [{ label: '', cell: (q) => (q.status === 'waiting' ? actionButton(ctx, `/signing/queue/${q.id}/cancel`, 'Cancel') : '') }] : []),
-  ], { empty: 'Nothing in the queue.' })}`,
+        body: listPage(ctx, {
+          base: '/signing', eyebrow: 'Licences', title: 'Signing queue',
+          intro: 'Approved licences wait here until "ooa license sync" on the owner\'s PC signs them. The vendor key never comes to this site.',
+          badges: [`${counts.waiting ?? 0} waiting`],
+          actions: String(html`<a class="btn" href="/signing/devices">Devices</a>${csvLink(ctx)}`),
+          search: { placeholder: 'Licence, request or summary' }, filters, sort, state, result,
+          groups: [filterGroup('/signing', req.query, state, { label: 'State', name: 'status', options: STATE_OPTS, counts })], groupsLabel: 'State',
+          columns: [
+            { key: 'id', label: 'Queue id', width: 8, cls: 'num' },
+            { key: 'licence_id', label: 'Licence', width: 16, cls: 'mono', html: (x) => (x.status === 'signed' && S.enabled.has('register') ? `<a href="/licences/${esc(x.licence_id)}">${esc(x.licence_id)}</a>` : esc(x.licence_id)) },
+            { key: 'request_ref', label: 'Request', width: 14, html: (x) => (x.request_ref && S.enabled.has('requests') ? `<a href="/requests/${esc(x.request_ref)}">${esc(x.request_ref)}</a>` : esc(x.request_ref ?? '')) },
+            { key: 'summary', label: 'Summary', width: 30, cls: 'wrap' },
+            { key: 'status', label: 'State', width: 10, html: (x) => String(badge(QUEUE_STATES[x.status] ?? x.status, x.status === 'signed' ? 'ok' : x.status === 'waiting' ? 'warn' : '')) },
+            { key: 'refusals', label: 'Refused', width: 8, cls: 'num' },
+            ...(mng ? [{ key: 'act', label: 'Action', width: 8, html: (x) => (x.status === 'waiting' ? String(actionButton(ctx, `/signing/queue/${x.id}/cancel`, 'Cancel')) : '') }] : []),
+          ],
+          empty: { title: 'Nothing in the queue.' },
+        }),
       });
     });
     r.post('/signing/queue/:id/cancel', manage, async (req, res) => {

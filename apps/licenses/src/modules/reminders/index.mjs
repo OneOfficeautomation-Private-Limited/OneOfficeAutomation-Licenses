@@ -1,12 +1,13 @@
 // Reminders (plan 6.2 module 6): e-mails 30 and 7 days before a licence expires and once in its grace days, to the
 // customer's contacts and their partner, like the product's own warnings. Each goes once (reminders_sent). Settings
 // per customer: off, extra addresses, partner or not. Sends event licence.expiring for integrations.
-import { html, field } from '@ooa-portals/portal-core/html.mjs';
+import { html, field, esc } from '@ooa-portals/portal-core/html.mjs';
 import { render, need, str, int, notFound, checked } from '@ooa-portals/portal-core/app.mjs';
 import { now, table as tbl } from '@ooa-portals/portal-core/db.mjs';
 import { validEmail } from '@ooa-portals/portal-core/mail.mjs';
 import { form, input, button, table, heroSlim, checkbox, when } from '@ooa-portals/portal-core/ui.mjs';
 import { sendCsv } from '../../lib/csv.mjs';
+import { listState, sqlPage, sqlCounts, filterGroup, listPage } from '../../lib/listpage.mjs';
 import { R } from '../../lib/roles.mjs';
 import { changes } from '../../lib/audit.mjs';
 import { iface, reachOf, mayExport } from '../../lib/iface.mjs';
@@ -71,32 +72,62 @@ export const remindersModule = {
     { key: 'reminder.expiring', label: 'Licence expiring', subject: 'Licence {{licence}} expires on {{expires}}', body: 'Hello,\n\nThe licence {{licence}} for {{customer}} ({{edition}}) expires on {{expires}}, in {{days}} days. After that the product keeps working for {{grace}} grace days.\nAsk for a renewal: {{site}}/requests/new?type=renewal&licence={{licence}}\n' },
     { key: 'reminder.grace', label: 'Licence in grace', subject: 'Licence {{licence}} has expired', body: 'Hello,\n\nThe licence {{licence}} for {{customer}} ({{edition}}) expired on {{expires}}. The product works for {{grace}} grace days after that date; then it stops.\nAsk for a renewal: {{site}}/requests/new?type=renewal&licence={{licence}}\n' },
   ],
-  menu: () => [{ href: '/reminders', label: 'Reminders', group: 'Licences', perm: 'reminders.manage', order: 50 }],
+  menu: () => [{ href: '/reminders', label: 'Reminders', icon: 'bell', group: 'Licences', perm: 'reminders.manage', order: 50 }],
   jobs: [{ name: 'send', every: 3600000, run: (S) => sendReminders(S) }],
 
   routes(r, S) {
     const db = S.db;
     const manage = need('reminders.manage');
+    // Sent reminders (page kit, look A): search, kind / expiry-window filters, sort, grouped by kind, numbered, paged in
+    // SQL; the settings per customer follow below the list.
     r.get('/reminders', manage, async (req, res) => {
       const ctx = req.ctx;
-      const rows = await db.all('SELECT * FROM reminders_sent ORDER BY id DESC LIMIT 5000');
+      const KIND_OPTS = Object.entries(KINDS).map(([value, label]) => ({ value, label }));
+      const WINDOW = [{ value: 'past', label: 'Already ended' }, { value: '30', label: 'In the next 30 days' }, { value: '90', label: 'In the next 90 days' }];
+      const filters = [{ name: 'kind', label: 'Reminder', options: KIND_OPTS }, { name: 'expiry', label: 'Licence expires', options: WINDOW }];
+      const sort = { name: 'sort', label: 'Sort', options: [{ value: 'new', label: 'Newest first' }, { value: 'expires', label: 'Expires soonest' }] };
+      const ORDER = { new: 'id DESC', expires: 'expires, id DESC' };
+      const state = listState(req.query, { filters, sort });
+      const where = ['1 = 1'];
+      const params = [];
+      const q = str(state.q, 100);
+      if (q) { where.push('(licence_id LIKE ? OR sent_to LIKE ?)'); params.push(`%${q}%`, `%${q}%`); }
+      const t = new Date().toISOString().slice(0, 10);
+      const plus = (n) => new Date(Date.parse(`${t}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+      if (state.filters.expiry === 'past') { where.push('expires < ?'); params.push(t); }
+      else if (state.filters.expiry) { where.push('expires >= ? AND expires <= ?'); params.push(t, plus(Number(state.filters.expiry))); }
+      const counts = await sqlCounts(db, { from: 'reminders_sent', where, params, col: 'kind' });
+      if (state.filters.kind) { where.push('kind = ?'); params.push(state.filters.kind); }
       if (wantsCsv(req)) {
         if (!mayExport(ctx, await reachOf(S, ctx))) return res.status(403).type('text').send('Exports need the finance or licence manager role.');
+        const rows = await db.all(`SELECT * FROM reminders_sent WHERE ${where.join(' AND ')} ORDER BY ${ORDER[state.sort]} LIMIT 20000`, params);
         return sendCsv(res, 'reminders', rows, [['Licence', (x) => x.licence_id], ['Reminder', (x) => KINDS[x.kind]], ['Expires', (x) => x.expires], ['Sent to', (x) => x.sent_to], ['When', (x) => x.created_at]]);
       }
+      const result = await sqlPage(db, { from: 'reminders_sent', where, params, order: ORDER[state.sort], state });
       const settings = await db.all('SELECT * FROM reminders_settings ORDER BY customer_id');
       const cs = iface(S, 'customers');
       const names = Object.fromEntries((cs ? await cs.list() : []).map((c) => [c.id, c.name]));
+      const list = listPage(ctx, {
+        base: '/reminders', eyebrow: 'Licences', title: 'Expiry reminders',
+        intro: 'Sent 30 and 7 days before a licence expires and once in its grace days, to the customer\'s contacts and their partner. Each goes once.',
+        actions: String(html`${actionButton(ctx, '/reminders/run', 'Send what is due now', { kind: '' })}${csvLink(ctx)}`),
+        search: { placeholder: 'Licence or e-mail address' }, filters, sort, state, result,
+        groups: [filterGroup('/reminders', req.query, state, { label: 'Reminder', name: 'kind', options: KIND_OPTS, counts })], groupsLabel: 'Reminder',
+        columns: [
+          { key: 'licence_id', label: 'Licence', width: 18, cls: 'mono', html: (x) => (S.enabled.has('register') ? `<a href="/licences/${esc(x.licence_id)}">${esc(x.licence_id)}</a>` : esc(x.licence_id)) },
+          { key: 'kind', label: 'Reminder', width: 16, html: (x) => esc(KINDS[x.kind] ?? x.kind) },
+          { key: 'expires', label: 'Expires', width: 14, html: (x) => esc(showDay(x.expires)) },
+          { key: 'sent_to', label: 'Sent to', width: 30, cls: 'wrap' },
+          { key: 'created_at', label: 'When', width: 14, html: (x) => String(html`${when(ctx, x.created_at)}`) },
+        ],
+        empty: { title: 'No reminders sent yet.' },
+      });
       render(ctx, {
         title: 'Reminders', wide: true,
-        hero: heroSlim({ crumbs: [['/', 'Home'], 'Reminders'], title: 'Expiry reminders', lead: 'Sent 30 and 7 days before a licence expires and once in its grace days, to the customer\'s contacts and their partner. Each goes once.', actions: actionButton(ctx, '/reminders/run', 'Send what is due now', { kind: 'on-navy' }) }),
-        body: html`<div class="section-head"><h2>Sent</h2>${csvLink(ctx)}</div>
-${table(rows, [{ label: 'Licence', cell: (x) => (S.enabled.has('register') ? html`<a class="mono" href="/licences/${x.licence_id}">${x.licence_id}</a>` : x.licence_id) }, { label: 'Reminder', cell: (x) => KINDS[x.kind] ?? x.kind },
-    { label: 'Expires', cell: (x) => showDay(x.expires) }, { label: 'Sent to', cell: (x) => x.sent_to }, { label: 'When', cell: (x) => when(ctx, x.created_at) }], { empty: 'No reminders sent yet.' })}
-<h2>Settings per customer</h2><p class="small muted">Customers without settings get every reminder, and their partner too.</p>
+        body: html`${list}<section class="ok-section"><h2>Settings per customer</h2><p class="small muted">Customers without settings get every reminder, and their partner too.</p>
 ${table(settings, [{ label: 'Customer', cell: (x) => html`<a href="/reminders/customers/${x.customer_id}">${names[x.customer_id] ?? x.customer_id}</a>` }, { label: 'Reminders', cell: (x) => (Number(x.enabled) ? 'On' : 'Off') },
     { label: 'Partner', cell: (x) => (Number(x.to_partner) ? 'Yes' : 'No') }, { label: 'Also to', cell: (x) => x.extra_emails }], { empty: 'Every customer has the usual reminders.' })}
-${cs ? html`<form class="filters" method="get" action="/reminders/customers"><select name="customer" aria-label="Customer">${Object.entries(names).map(([id, name]) => html`<option value="${id}">${name}</option>`)}</select><button class="btn secondary">Change a customer's settings</button></form>` : ''}`,
+${cs ? html`<form class="filters" method="get" action="/reminders/customers"><select name="customer" aria-label="Customer">${Object.entries(names).map(([id, name]) => html`<option value="${id}">${name}</option>`)}</select><button class="btn secondary">Change a customer's settings</button></form>` : ''}</section>`,
       });
     });
     r.post('/reminders/run', manage, async (req, res) => {

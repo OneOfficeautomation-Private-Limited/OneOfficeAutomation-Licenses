@@ -3,7 +3,7 @@
 // a licence manager, by two different people when the type needs it (setting). States: requested, approved, signed,
 // delivered, declined. Approval gives the licence its id (LIC-YYYY-NNNN) and sends the terms to the signing queue
 // (event request.approved).
-import { html, field, select } from '@ooa-portals/portal-core/html.mjs';
+import { html, field, select, esc } from '@ooa-portals/portal-core/html.mjs';
 import { render, need, str, notFound, checked } from '@ooa-portals/portal-core/app.mjs';
 import { now, table as tbl } from '@ooa-portals/portal-core/db.mjs';
 import { nextCounter } from '@ooa-portals/portal-core/kernel.mjs';
@@ -11,6 +11,7 @@ import { has } from '@ooa-portals/portal-core/rbac.mjs';
 import { form, input, button, table, heroSlim, textarea, badge, checkbox, when } from '@ooa-portals/portal-core/ui.mjs';
 import { textBlock } from '@ooa-portals/portal-core/html.mjs';
 import { sendCsv } from '../../lib/csv.mjs';
+import { listState, sqlPage, sqlCounts, filterGroup, listPage } from '../../lib/listpage.mjs';
 import { R } from '../../lib/roles.mjs';
 import { changes } from '../../lib/audit.mjs';
 import { iface, reachOf, sees, customerWhere, mayExport } from '../../lib/iface.mjs';
@@ -68,7 +69,7 @@ export const requestsModule = {
     { key: 'request.approved', label: 'Request approved', subject: 'Licence request {{ref}} approved', body: 'Hello,\n\nYour licence request {{ref}} for {{customer}} is approved as {{licence}}. You can download the file as soon as it is signed: {{site}}/requests/{{ref}}\n' },
     { key: 'request.declined', label: 'Request declined', subject: 'Licence request {{ref}} declined', body: 'Hello,\n\nYour licence request {{ref}} for {{customer}} was declined.\n\nReason: {{reason}}\n\n{{site}}/requests/{{ref}}\n' },
   ],
-  menu: () => [{ href: '/requests', label: 'Requests', group: 'Licences', perm: ['requests.view', 'requests.raise'], order: 30 }],
+  menu: () => [{ href: '/requests', label: 'Requests', icon: 'inbox', group: 'Licences', perm: ['requests.view', 'requests.raise'], order: 30 }],
   tiles: () => [{ href: '/requests', icon: 'inbox', title: 'Requests', desc: 'New licences, renewals and more seats', perm: ['requests.view', 'requests.raise'] }],
 
   api(S) {
@@ -156,33 +157,66 @@ ${field('Licence it renews or changes', input('licence_ref', v.licence_ref, { ma
     const termsOf = (q) => ({ edition: q.edition, seats: q.seats, starts: q.starts, expires: q.expires, grace_days: q.grace_days, install_id: q.install_id, notes: q.notes, licence_ref: q.licence_ref });
     const flat = (t) => ({ ...t, seats: JSON.stringify(seatsOf(t.seats)) });
 
+    // The list (page kit, look A): search, state / type / customer / partner filters, sort, grouped by state, numbered,
+    // paged in SQL. The reach (customerWhere) is the first condition, so nothing outside it is counted or shown.
     r.get('/requests', view, async (req, res) => {
       const ctx = req.ctx;
       const reach = await reachOf(S, ctx);
       const w = customerWhere(reach, 'customer_id');
+      const types = await typeLabels();
+      const typeItems = await S.lists.items('request_types', { all: true });
+      const STATE_OPTS = Object.entries(STATES).map(([value, label]) => ({ value, label }));
+      const customers = (await db.all(`SELECT DISTINCT customer_id AS id, customer_name AS name FROM requests_requests WHERE ${w.sql} ORDER BY customer_name`, w.params))
+        .filter((c, i, a) => a.findIndex((x) => Number(x.id) === Number(c.id)) === i);
+      const partners = reach.staff ? (await db.all("SELECT DISTINCT partner_code AS v FROM requests_requests WHERE partner_code IS NOT NULL AND partner_code <> '' ORDER BY partner_code")).map((x) => x.v) : [];
+      const filters = [
+        { name: 'status', label: 'State', options: STATE_OPTS },
+        { name: 'type', label: 'Type', options: typeItems.map((t) => ({ value: t.code, label: t.label })) },
+        { name: 'customer', label: 'Customer', options: customers.map((c) => ({ value: String(c.id), label: c.name })) },
+        ...(partners.length ? [{ name: 'partner', label: 'Partner', options: partners.map((p) => ({ value: p, label: p })) }] : []),
+      ];
+      const sort = { name: 'sort', label: 'Sort', options: [{ value: 'new', label: 'Newest first' }, { value: 'old', label: 'Oldest first' }, { value: 'customer', label: 'Customer' }] };
+      const ORDER = { new: 'created_at DESC, id DESC', old: 'created_at, id', customer: 'customer_name, created_at DESC, id DESC' };
+      const state = listState(req.query, { filters, sort });
       const where = [w.sql];
       const params = [...w.params];
-      if (req.query.status && STATES[req.query.status]) { where.push('status = ?'); params.push(req.query.status); }
-      if (req.query.type) { where.push('type = ?'); params.push(str(req.query.type, 40)); }
-      if (req.query.customer) { where.push('customer_id = ?'); params.push(Number(req.query.customer) || 0); }
-      const rows = (await db.all(`SELECT * FROM requests_requests WHERE ${where.join(' AND ')} ORDER BY created_at DESC, id DESC LIMIT 5000`, params)).map(row);
-      const types = await typeLabels();
+      const q = str(state.q, 100);
+      if (q) { where.push('(ref LIKE ? OR customer_name LIKE ? OR raised_by_email LIKE ? OR licence_id LIKE ?)'); params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`); }
+      if (state.filters.type) { where.push('type = ?'); params.push(state.filters.type); }
+      if (state.filters.customer) { where.push('customer_id = ?'); params.push(Number(state.filters.customer) || 0); }
+      if (state.filters.partner) { where.push('partner_code = ?'); params.push(state.filters.partner); }
+      const counts = await sqlCounts(db, { from: 'requests_requests', where, params, col: 'status' });
+      if (state.filters.status) { where.push('status = ?'); params.push(state.filters.status); }
       if (wantsCsv(req)) {
         if (!mayExport(ctx, reach)) return res.status(403).type('text').send('Exports need the finance or licence manager role.');
-        return sendCsv(res, 'requests', rows, [['Request', (q) => q.ref], ['Type', (q) => types[q.type] ?? q.type], ['Customer', (q) => q.customer_name], ['Raised by', (q) => q.raised_by_email], ['Raised as', (q) => q.raised_as],
-          ['Partner', (q) => q.partner_code], ['Edition', (q) => q.edition], ...SEAT_TYPES.map((t) => [SEAT_LABELS[t], (q) => q.seats[t] ?? 0]), ['Starts', (q) => q.starts], ['Expires', (q) => q.expires],
-          ['Status', (q) => STATES[q.status]], ['Approved by', (q) => q.approved_by], ['Licence', (q) => q.licence_id], ['Created', (q) => q.created_at]]);
+        const rows = (await db.all(`SELECT * FROM requests_requests WHERE ${where.join(' AND ')} ORDER BY ${ORDER[state.sort]} LIMIT 20000`, params)).map(row);
+        return sendCsv(res, 'requests', rows, [['Request', (x) => x.ref], ['Type', (x) => types[x.type] ?? x.type], ['Customer', (x) => x.customer_name], ['Raised by', (x) => x.raised_by_email], ['Raised as', (x) => x.raised_as],
+          ['Partner', (x) => x.partner_code], ['Edition', (x) => x.edition], ...SEAT_TYPES.map((t) => [SEAT_LABELS[t], (x) => x.seats[t] ?? 0]), ['Starts', (x) => x.starts], ['Expires', (x) => x.expires],
+          ['Status', (x) => STATES[x.status]], ['Approved by', (x) => x.approved_by], ['Licence', (x) => x.licence_id], ['Created', (x) => x.created_at]]);
       }
-      const typeItems = await S.lists.items('request_types', { all: true });
+      const result = await sqlPage(db, { from: 'requests_requests', where, params, order: ORDER[state.sort], state });
+      result.rows = result.rows.map(row);
+      const all = Number((await db.get(`SELECT COUNT(*) AS n FROM requests_requests WHERE ${w.sql}`, w.params))?.n ?? 0);
       render(ctx, {
         title: 'Requests', wide: true,
-        hero: heroSlim({ crumbs: [['/', 'Home'], 'Requests'], title: 'Licence requests', lead: reach.staff ? 'Every request, newest first.' : 'Requests for your company and the customers you look after.', actions: has(ctx.user, 'requests.raise') ? html`<a class="btn on-navy" href="/requests/new">Ask for a licence</a>` : '' }),
-        body: html`<form class="filters" method="get" action="/requests">${select('status', Object.entries(STATES).map(([value, label]) => ({ value, label })), req.query.status, { empty: 'Any state' })}
-${select('type', typeItems.map((t) => ({ value: t.code, label: t.label })), req.query.type, { empty: 'Any type' })}<button class="btn secondary">Show</button><span class="spacer"></span>${csvLink(ctx)}</form>
-${table(rows, [
-    { label: 'Request', cell: (q) => html`<a class="mono" href="/requests/${q.ref}">${q.ref}</a>` }, { label: 'Type', cell: (q) => types[q.type] ?? q.type }, { label: 'Customer', cell: (q) => q.customer_name },
-    { label: 'Edition', cell: (q) => q.edition }, { label: 'Seats', cell: (q) => seatLine(q.seats) }, { label: 'State', cell: (q) => badge(STATES[q.status], STATE_KIND[q.status]) }, { label: 'Asked', cell: (q) => when(ctx, q.created_at) },
-  ], { empty: 'No requests yet.' })}`,
+        body: listPage(ctx, {
+          base: '/requests', eyebrow: 'Licences', title: 'Licence requests',
+          intro: reach.staff ? 'Every request, newest first.' : 'Requests for your company and the customers you look after.',
+          badges: [`${all} requests`, `${counts.requested ?? 0} waiting`],
+          actions: String(html`${has(ctx.user, 'requests.raise') ? html`<a class="btn" href="/requests/new">Ask for a licence</a>` : ''}${csvLink(ctx)}`),
+          search: { placeholder: 'Request, customer, person or licence' }, filters, sort, state, result,
+          groups: [filterGroup('/requests', req.query, state, { label: 'State', name: 'status', options: STATE_OPTS, counts })], groupsLabel: 'State',
+          columns: [
+            { key: 'ref', label: 'Request', width: 14, cls: 'mono', href: (x) => `/requests/${x.ref}` },
+            { key: 'type', label: 'Type', width: 12, html: (x) => esc(types[x.type] ?? x.type) },
+            { key: 'customer_name', label: 'Customer', width: 20 },
+            { key: 'edition', label: 'Edition', width: 10 },
+            { key: 'seats', label: 'Seats', width: 18, cls: 'wrap', html: (x) => esc(seatLine(x.seats)) },
+            { key: 'status', label: 'State', width: 10, html: (x) => String(badge(STATES[x.status], STATE_KIND[x.status])) },
+            { key: 'created_at', label: 'Asked', width: 10, html: (x) => String(html`${when(ctx, x.created_at)}`) },
+          ],
+          empty: { title: 'No requests yet.' },
+        }),
       });
     });
 

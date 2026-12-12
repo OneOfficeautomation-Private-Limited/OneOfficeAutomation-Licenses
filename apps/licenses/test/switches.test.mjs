@@ -10,6 +10,7 @@ const PAGES = {
   customers: ['/customers', '/api/service/partner-customers?partner=x', 'Customers'], register: ['/licences', null, 'Licences'], requests: ['/requests', null, 'Requests'],
   signing: ['/signing', '/api/signing/queue', 'Signing'], delivery: ['/delivery', null, 'Downloads'], reminders: ['/reminders', null, 'Reminders'],
   partnerview: ['/partner', null, 'My customers'], usage: ['/usage', null, 'Usage'], reports: ['/reports', null, 'Reports'], integrations: ['/integrations', '/api/v1/licences', null],
+  access: ['/admin/access', null, null],
 };
 
 test('every feature module has a page in this test', () => {

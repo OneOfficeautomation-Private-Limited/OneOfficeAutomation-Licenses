@@ -1,11 +1,12 @@
 // Usage (plan 6.2 module 8, off by default: USAGE=on): customers upload the usage export from Manage > Licenses in the
 // product; staff compare the seats in use with the seats licensed. The export is JSON; the seats in use are read from
 // the five seat types, at the top or under "in_use", "seats_in_use", "used" or "seats".
-import { html, field, select } from '@ooa-portals/portal-core/html.mjs';
+import { html, field, select, esc } from '@ooa-portals/portal-core/html.mjs';
 import { render, need, int, notFound } from '@ooa-portals/portal-core/app.mjs';
 import { now, table as tbl } from '@ooa-portals/portal-core/db.mjs';
 import { form, input, button, table, heroSlim, textarea, badge, when } from '@ooa-portals/portal-core/ui.mjs';
 import { sendCsv } from '../../lib/csv.mjs';
+import { listState, applyList, filterGroup, listPage } from '../../lib/listpage.mjs';
 import { R } from '../../lib/roles.mjs';
 import { changes } from '../../lib/audit.mjs';
 import { iface, reachOf, sees, customerWhere, mayExport } from '../../lib/iface.mjs';
@@ -34,11 +35,13 @@ export const usageModule = {
   }],
   permissions: [{ key: 'usage.upload', label: 'Upload usage exports (own customers)', group: 'Licences' }],
   roles: [{ ...R.member, grants: { 'usage.upload': 'all' } }, { code: 'admin', grants: { 'usage.upload': 'all' } }, { ...R.licence_manager, grants: { 'usage.upload': 'all' } }],
-  menu: () => [{ href: '/usage', label: 'Usage', group: 'Licences', perm: ['usage.upload', 'licences.view'], order: 55 }],
+  menu: () => [{ href: '/usage', label: 'Usage', icon: 'list', group: 'Licences', perm: ['usage.upload', 'licences.view'], order: 55 }],
 
   routes(r, S) {
     const db = S.db;
     const view = need(['usage.upload', 'licences.view']);
+    // The list (page kit, look A): search, customer / check filters, sort, grouped by check, numbered, paged. Usage
+    // exports are few (one per upload), so the reach is taken in SQL and the rest is done on the rows.
     r.get('/usage', view, async (req, res) => {
       const ctx = req.ctx;
       const reach = await reachOf(S, ctx);
@@ -48,23 +51,46 @@ export const usageModule = {
       const licensed = {};
       for (const u of rows) if (u.licence_id && reg && !(u.licence_id in licensed)) licensed[u.licence_id] = (await reg.get(u.licence_id))?.seats ?? null;
       const over = (u) => { const l = licensed[u.licence_id]; return l ? SEAT_TYPES.filter((t) => u.in_use[t] > (l[t] ?? 0)) : []; };
-      if (wantsCsv(req)) {
-        if (!mayExport(ctx, reach)) return res.status(403).type('text').send('Exports need the finance or licence manager role.');
-        return sendCsv(res, 'usage', rows, [['Customer', (u) => u.customer_id], ['Licence', (u) => u.licence_id], ['Install id', (u) => u.install_id],
-          ...SEAT_TYPES.flatMap((t) => [[`${SEAT_LABELS[t]} in use`, (u) => u.in_use[t] ?? 0], [`${SEAT_LABELS[t]} licensed`, (u) => licensed[u.licence_id]?.[t] ?? '']]), ['Over', (u) => over(u).join(' ')], ['Uploaded', (u) => u.created_at]]);
-      }
       const cs = iface(S, 'customers');
       const customers = cs ? await cs.list(reach.staff ? null : reach.customerIds) : [];
+      const names = Object.fromEntries(customers.map((c) => [Number(c.id), c.name]));
+      for (const u of rows) { u.check = !licensed[u.licence_id] ? 'unknown' : over(u).length ? 'over' : 'within'; u.customer = names[Number(u.customer_id)] ?? String(u.customer_id); }
+      const CHECK = [{ value: 'over', label: 'Over the licence' }, { value: 'within', label: 'Within the licence' }, { value: 'unknown', label: 'Licence unknown' }];
+      const filters = [
+        { name: 'check', label: 'Check', options: CHECK },
+        { name: 'customer', label: 'Customer', key: 'customer_id', options: [...new Set(rows.map((u) => String(u.customer_id)))].map((id) => ({ value: id, label: names[Number(id)] ?? id })) },
+      ];
+      const sort = { name: 'sort', label: 'Sort', options: [{ value: 'new', label: 'Newest first' }, { value: 'customer', label: 'Customer' }] };
+      const sorts = { new: (a, b) => Number(b.id) - Number(a.id), customer: (a, b) => a.customer.localeCompare(b.customer) || Number(b.id) - Number(a.id) };
+      const state = listState(req.query, { filters, sort });
+      const all = applyList(rows, { ...state, page: 1, perPage: 1e9 }, { searchIn: ['licence_id', 'install_id', 'customer', 'uploaded_by'], filters, sorts });
+      if (wantsCsv(req)) {
+        if (!mayExport(ctx, reach)) return res.status(403).type('text').send('Exports need the finance or licence manager role.');
+        return sendCsv(res, 'usage', all.rows, [['Customer', (u) => u.customer_id], ['Licence', (u) => u.licence_id], ['Install id', (u) => u.install_id],
+          ...SEAT_TYPES.flatMap((t) => [[`${SEAT_LABELS[t]} in use`, (u) => u.in_use[t] ?? 0], [`${SEAT_LABELS[t]} licensed`, (u) => licensed[u.licence_id]?.[t] ?? '']]), ['Over', (u) => over(u).join(' ')], ['Uploaded', (u) => u.created_at]]);
+      }
+      const result = applyList(rows, state, { searchIn: ['licence_id', 'install_id', 'customer', 'uploaded_by'], filters, sorts });
+      const counted = applyList(rows, { ...state, filters: { ...state.filters, check: undefined }, page: 1, perPage: 1e9 }, { searchIn: ['licence_id', 'install_id', 'customer', 'uploaded_by'], filters, sorts }).rows;
+      const counts = Object.fromEntries(CHECK.map((c) => [c.value, counted.filter((u) => u.check === c.value).length]));
+      const list = listPage(ctx, {
+        base: '/usage', eyebrow: 'Licences', title: 'Seat usage',
+        intro: `The seats in use, from the usage export in Manage > Licenses, next to the seats licensed. Order of the numbers: ${SEAT_TYPES.map((t) => SEAT_LABELS[t]).join(', ')}.`,
+        badges: [`${rows.length} exports`], actions: String(csvLink(ctx)),
+        search: { placeholder: 'Licence, install id, customer or person' }, filters, sort, state, result,
+        groups: [filterGroup('/usage', req.query, state, { label: 'Check', name: 'check', options: CHECK, counts })], groupsLabel: 'Check',
+        columns: [
+          { key: 'licence_id', label: 'Licence', width: 16, cls: 'mono', html: (u) => esc(u.licence_id ?? '') },
+          { key: 'customer', label: 'Customer', width: 18 },
+          { key: 'in_use', label: 'In use', width: 14, html: (u) => esc(SEAT_TYPES.map((t) => `${u.in_use[t] ?? 0}`).join(' / ')) },
+          { key: 'licensed', label: 'Licensed', width: 14, html: (u) => esc(licensed[u.licence_id] ? SEAT_TYPES.map((t) => `${licensed[u.licence_id][t] ?? 0}`).join(' / ') : 'Unknown') },
+          { key: 'check', label: 'Check', width: 18, html: (u) => (u.check === 'unknown' ? '' : String(u.check === 'over' ? badge(`Over: ${over(u).map((t) => SEAT_LABELS[t]).join(', ')}`, 'bad') : badge('Within the licence', 'ok'))) },
+          { key: 'created_at', label: 'Uploaded', width: 12, html: (u) => String(html`${when(ctx, u.created_at)}`) },
+        ],
+        empty: { title: 'No usage exports yet.' },
+      });
       render(ctx, {
         title: 'Usage', wide: true,
-        hero: heroSlim({ crumbs: [['/', 'Home'], 'Usage'], title: 'Seat usage', lead: 'The seats in use, from the usage export in Manage > Licenses, next to the seats licensed.' }),
-        body: html`<div class="section-head"><span></span>${csvLink(ctx)}</div>${table(rows, [
-    { label: 'Licence', cell: (u) => u.licence_id ?? '' }, { label: 'In use', cell: (u) => SEAT_TYPES.map((t) => `${u.in_use[t] ?? 0}`).join(' / ') },
-    { label: 'Licensed', cell: (u) => (licensed[u.licence_id] ? SEAT_TYPES.map((t) => `${licensed[u.licence_id][t] ?? 0}`).join(' / ') : 'Unknown') },
-    { label: 'Check', cell: (u) => (!licensed[u.licence_id] ? '' : over(u).length ? badge(`Over: ${over(u).map((t) => SEAT_LABELS[t]).join(', ')}`, 'bad') : badge('Within the licence', 'ok')) },
-    { label: 'Uploaded', cell: (u) => when(ctx, u.created_at) },
-  ], { empty: 'No usage exports yet.' })}
-<p class="small muted">Order of the numbers: ${SEAT_TYPES.map((t) => SEAT_LABELS[t]).join(', ')}.</p>
+        body: html`${list}
 ${customers.length ? html`<section class="card"><h2>Upload a usage export</h2>${form(ctx, '/usage', html`${field('Customer', select('customer_id', customers.map((c) => ({ value: c.id, label: c.name })), customers.length === 1 ? customers[0].id : '', { empty: 'Choose…' }))}
 ${field('Export file', html`<input type="file" name="file" accept=".json">`)}${field('Or paste it', textarea('text', '', { rows: 4, max: 200000 }))}${field('Licence id (when the export does not name it)', input('licence_id', '', { max: 40 }))}<p>${button('Upload')}</p>`, { multipart: true })}</section>` : ''}`,
       });
