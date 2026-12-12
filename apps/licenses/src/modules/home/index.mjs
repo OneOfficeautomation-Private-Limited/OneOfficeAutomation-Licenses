@@ -14,7 +14,7 @@ export const homeModule = {
       if (!ctx.user) return res.redirect(303, '/signin');
       const tiles = (await collect(ctx, 'tiles')).filter((t) => !t.perm || [].concat(t.perm).some((p) => has(ctx.user, p)));
       render(ctx, {
-        title: 'Licenses', wide: true,
+        title: 'Licences', wide: true,
         hero: heroSlim({ title: 'The licence portal', lead: 'For customers, partners and the licence team: every licence, request and renewal in one place.' }),
         body: tiles.length ? html`<section class="tile-group"><div class="cols">${tiles.map((t) => tile(t))}</div></section>` : emptyState('Nothing to show yet. An administrator gives you a role.'),
       });

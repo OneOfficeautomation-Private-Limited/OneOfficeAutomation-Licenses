@@ -12,7 +12,7 @@ export function configFromEnv(env = process.env) {
   const dataDir = path.resolve(env.LICENSES_DATA_DIR ?? path.join(here, '../data'));
   return {
     site: {
-      id: 'licenses', name: 'ONEOFFICEAUTOMATION licenses', label: 'Licenses', cookie: 'ooa_licenses', css: null, audiences: [['staff', 'Staff'], ['member', 'Members']],
+      id: 'licenses', name: 'ONEOFFICEAUTOMATION licences', label: 'Licences', cookie: 'ooa_licenses', css: null, audiences: [['staff', 'Staff'], ['member', 'Members']],
       pitch: {
         title: 'The licence portal',
         text: 'For customers, partners and the licence team: every licence, request and renewal in one place.',
