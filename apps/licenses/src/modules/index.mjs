@@ -1,6 +1,7 @@
 // The parts of the licenses portal. Every feature module lives in its own folder with its own switch (lib/switches.mjs).
 import { adminModule } from '@ooa-portals/portal-core/modules/admin.mjs';
 import { createSsoModule } from '@ooa-portals/portal-core/modules/sso.mjs';
+import { accessModule } from '@ooa-portals/portal-core/modules/access.mjs';
 import { applySwitches } from '../lib/switches.mjs';
 import { accountsModule } from './accounts/index.mjs';
 import { homeModule } from './home/index.mjs';
@@ -23,7 +24,7 @@ const adminCore = { ...adminModule, core: true };
 export const allModules = [
   ssoModule, accountsModule, homeModule,
   customersModule, registerModule, requestsModule, signingModule, deliveryModule, remindersModule, partnerviewModule, usageModule, reportsModule, integrationsModule,
-  adminCore,
+  adminCore, accessModule,
 ];
 
 /** The modules switched on in this environment. */
