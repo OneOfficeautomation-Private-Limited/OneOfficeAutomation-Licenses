@@ -71,7 +71,7 @@ export const remindersModule = {
     { key: 'reminder.expiring', label: 'Licence expiring', subject: 'Licence {{licence}} expires on {{expires}}', body: 'Hello,\n\nThe licence {{licence}} for {{customer}} ({{edition}}) expires on {{expires}}, in {{days}} days. After that the product keeps working for {{grace}} grace days.\nAsk for a renewal: {{site}}/requests/new?type=renewal&licence={{licence}}\n' },
     { key: 'reminder.grace', label: 'Licence in grace', subject: 'Licence {{licence}} has expired', body: 'Hello,\n\nThe licence {{licence}} for {{customer}} ({{edition}}) expired on {{expires}}. The product works for {{grace}} grace days after that date; then it stops.\nAsk for a renewal: {{site}}/requests/new?type=renewal&licence={{licence}}\n' },
   ],
-  menu: () => [{ href: '/reminders', label: 'Reminders', perm: 'reminders.manage', order: 50 }],
+  menu: () => [{ href: '/reminders', label: 'Reminders', group: 'Licences', perm: 'reminders.manage', order: 50 }],
   jobs: [{ name: 'send', every: 3600000, run: (S) => sendReminders(S) }],
 
   routes(r, S) {

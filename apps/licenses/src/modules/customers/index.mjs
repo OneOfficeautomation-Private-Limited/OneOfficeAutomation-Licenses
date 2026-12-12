@@ -50,7 +50,7 @@ export const customersModule = {
     { name: 'contact_roles', label: 'Contact roles', items: [{ code: 'main', label: 'Main contact' }, { code: 'technical', label: 'Technical' }, { code: 'billing', label: 'Billing' }, { code: 'other', label: 'Other' }] },
     { name: 'environments', label: 'Installation environments', items: [{ code: 'production', label: 'Production' }, { code: 'nonproduction', label: 'Non-production' }, { code: 'other', label: 'Other' }] },
   ],
-  menu: () => [{ href: '/customers', label: 'Customers', perm: ['customers.view', 'customers.mine'], order: 10 }],
+  menu: () => [{ href: '/customers', label: 'Customers', group: 'Customers', perm: ['customers.view', 'customers.mine'], order: 10 }],
   tiles: (ctx) => [{ href: '/customers', icon: 'users', title: 'Customers', desc: has(ctx.user, 'customers.view') ? 'Customer accounts, contacts and installations' : 'Your company, its contacts and installations', perm: ['customers.view', 'customers.mine'] }],
 
   /** The interface for other modules (contract.md). */

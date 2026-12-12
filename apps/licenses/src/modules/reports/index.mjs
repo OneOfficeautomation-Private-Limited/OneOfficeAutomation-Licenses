@@ -50,7 +50,7 @@ export const reportsModule = {
     { code: 'admin', grants: { 'reports.view': 'all' } }, { ...R.licence_manager, grants: { 'reports.view': 'all' } },
     { ...R.licence_finance, grants: { 'reports.view': 'all' } }, { ...R.licence_support, grants: { 'reports.view': 'all' } },
   ],
-  menu: () => [{ href: '/reports', label: 'Reports', perm: 'reports.view', order: 60 }],
+  menu: () => [{ href: '/reports', label: 'Reports', group: 'Insight', perm: 'reports.view', order: 60 }],
   tiles: () => [{ href: '/reports', icon: 'chart', title: 'Reports', desc: 'Licences by edition, seats, expiry, renewals, partners and countries', perm: 'reports.view' }],
 
   routes(r, S) {
