@@ -22,6 +22,10 @@ test('the current entry is the longest address the path starts with; / only on t
   assert.equal(currentHref(t, '/requests/12'), '/requests');
   assert.equal(currentHref(t, '/'), '/');
   assert.equal(currentHref(t, '/nowhere'), null);
+  const s = treeFromMenu([{ href: '/items', label: 'All', group: 'Browse' }, { href: '/items?kind=template', label: 'Templates', group: 'Browse' }]);
+  assert.equal(currentHref(s, '/items'), '/items');
+  assert.equal(currentHref(s, '/items?kind=template&q=x'), '/items?kind=template');
+  assert.equal(currentHref(s, '/items?kind=toolkit'), '/items');
 });
 
 test('the breadcrumb: portal / group / entry / page title', () => {
