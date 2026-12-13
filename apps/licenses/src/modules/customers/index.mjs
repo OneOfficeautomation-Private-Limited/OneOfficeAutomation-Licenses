@@ -64,7 +64,7 @@ export const customersModule = {
         const own = (await db.all("SELECT c.customer_id FROM customers_contacts c JOIN customers_accounts a ON a.id = c.customer_id WHERE c.email = ? AND a.status = 'active'", [email])).map((r) => Number(r.customer_id));
         const p = await partnerOf(S, email);
         const viaPartner = p.partner ? (await db.all("SELECT id FROM customers_accounts WHERE partner_code = ? AND status = 'active'", [p.partner.code])).map((r) => Number(r.id)) : [];
-        return { customerIds: [...new Set([...own, ...viaPartner])], ownCustomerIds: own, partner: p.partner, partnerConnected: p.connected };
+        return { customerIds: [...new Set([...own, ...viaPartner])], ownCustomerIds: own, partner: p.partner, partnerConnected: p.connected, partnerError: Boolean(p.error) };
       },
       get: (id) => db.get('SELECT * FROM customers_accounts WHERE id = ?', [Number(id)]),
       /** Accounts by id (null = all), by name. */

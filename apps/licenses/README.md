@@ -25,6 +25,7 @@ exports to CSV (`src/lib/csv.mjs`).
 | `usage` | Usage export upload; seats in use against seats licensed | `USAGE=on` (off by default) |
 | `reports` | Dashboards and CSV: by edition, seats by type, expiring, renewals, by partner and country | `REPORTS=off` |
 | `integrations` | Webhooks (HMAC-SHA256 signed, retried) and a read API with hashed keys | `INTEGRATIONS=on` (off by default) |
+| `entitlements` | What a person's licences let them download: `GET /api/service/entitlements?email=` for downloads. (licence-based downloads, step L1) | `ENTITLEMENTS=off` |
 
 Shared code (not modules) lives in `src/lib/`: `licence.mjs` (the product's `ooa-license-1` file: seat types, editions,
 term order, signature and terms check), `iface.mjs` (another module's interface, and who sees which customer),
@@ -35,7 +36,8 @@ Roles: the Admin grant on oneofficeautomation.com gives `admin` (everything); in
 with a Member grant gets `member`: a customer contact sees the customers their e-mail is listed on, a partner person
 the customers whose partner code is their partner company.
 
-Settings for the links: `SERVICE_KEY_PARTNERS` and `PARTNERS_URL` (without the key the partner view says it is not
+Settings for the links: `SERVICE_KEY_DOWNLOADS` (the same value in downloads.' settings; without it the entitlements API
+answers 401 to everyone, so nobody gets a licence-only download), `SERVICE_KEY_PARTNERS` and `PARTNERS_URL` (without the key the partner view says it is not
 connected), `VENDOR_PUBLIC_KEY` (defaults to the product's `License.VENDOR_PUBLIC_KEY`; tests pass a test key).
 
 Sample data for a local try: `npm run seed:sample` (SQLite only; sign-ins in `data/sample-logins.txt`).

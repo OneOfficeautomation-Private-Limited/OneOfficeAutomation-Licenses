@@ -16,7 +16,8 @@ core people module of the portal. The plan's tables keep their meaning under thi
 
 Interface `api(S)` (reach it with `iface(S, 'customers')` from `lib/iface.mjs`):
 
-- `reach(user)` → `{ customerIds, ownCustomerIds, partner, partnerConnected }`: what a person who is not staff may see
-  (contacts by e-mail; partner people by partner code, from partners. API 2.3, kept 10 minutes).
+- `reach(user)` → `{ customerIds, ownCustomerIds, partner, partnerConnected, partnerError }`: what a person who is not staff may see
+  (contacts by e-mail; partner people by partner code, from partners. API 2.3, kept 10 minutes; `partnerError`: partners.
+  did not answer, so the partner part may be missing).
 - `get(id)`, `list(ids | null)`, `byPartner(code)`, `contacts(id)` → `[{ email, name, role }]`,
   `licenceName(id)` (legal name, else name).
