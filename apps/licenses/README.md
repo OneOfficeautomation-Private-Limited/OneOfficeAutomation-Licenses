@@ -25,7 +25,7 @@ exports to CSV (`src/lib/csv.mjs`).
 | `usage` | Usage export upload; seats in use against seats licensed | `USAGE=on` (off by default) |
 | `reports` | Dashboards and CSV: by edition, seats by type, expiring, renewals, by partner and country | `REPORTS=off` |
 | `integrations` | Webhooks (HMAC-SHA256 signed, retried) and a read API with hashed keys | `INTEGRATIONS=on` (off by default) |
-| `entitlements` | What a person's licences let them download: `GET /api/service/entitlements?email=` for downloads. (licence-based downloads, step L1) | `ENTITLEMENTS=off` |
+| `entitlements` | What a person's licences let them download (`GET /api/service/entitlements?email=` for downloads.); the log of product downloads it reports (customer page, Licences > Product downloads, event `release.downloaded`); download keys for scripts (customer page) | `ENTITLEMENTS=off` |
 
 Shared code (not modules) lives in `src/lib/`: `licence.mjs` (the product's `ooa-license-1` file: seat types, editions,
 term order, signature and terms check), `iface.mjs` (another module's interface, and who sees which customer),

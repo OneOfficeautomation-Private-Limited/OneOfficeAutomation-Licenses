@@ -210,6 +210,8 @@ ${field('Status', select('status', [{ value: 'active', label: 'Active' }, { valu
       const envs = await lists.items('environments');
       const roleLabel = Object.fromEntries((await lists.items('contact_roles', { all: true })).map((x) => [x.code, x.label]));
       const envLabel = Object.fromEntries((await lists.items('environments', { all: true })).map((x) => [x.code, x.label]));
+      // product downloads and download keys, when the entitlements module is on
+      const more = (await iface(S, 'entitlements')?.customerSection(ctx, a)) ?? '';
       render(ctx, {
         title: a.name, wide: true,
         hero: heroSlim({
@@ -231,6 +233,7 @@ ${table(installs, [
     ...(mng ? [{ label: '', cell: (x) => actionButton(ctx, `/customers/${a.id}/installs/${x.id}/remove`, 'Remove') }] : []),
   ], { empty: 'No installations recorded.' })}
 ${mng ? form(ctx, `/customers/${a.id}/installs`, html`<div class="filters">${input('install_id', '', { required: true, placeholder: 'Install id', max: 100 })}${select('environment', envs.map((x) => ({ value: x.code, label: x.label })), 'production')}${input('label', '', { placeholder: 'Label (optional)' })}${button('Add installation', { kind: 'secondary' })}</div>`) : ''}
+${more}
 </div><aside class="side"><section class="card"><h2>Account</h2>${kv([['Country', countryLabel(a.country)], ['Partner', a.partner_code ?? 'Direct customer'], ['Partner contact', reach.staff ? a.partner_email : ''], ['Status', a.status], ['Notes', reach.staff ? a.notes : '']])}</section>
 ${mng ? html`<section class="card"><h2>Change</h2>${await editForm(ctx, a, `/customers/${a.id}`)}</section>` : ''}</aside></div>`,
       });
