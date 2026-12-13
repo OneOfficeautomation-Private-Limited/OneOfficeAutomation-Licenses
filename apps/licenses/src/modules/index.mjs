@@ -15,6 +15,7 @@ import { partnerviewModule } from './partnerview/index.mjs';
 import { usageModule } from './usage/index.mjs';
 import { reportsModule } from './reports/index.mjs';
 import { integrationsModule } from './integrations/index.mjs';
+import { entitlementsModule } from './entitlements/index.mjs';
 
 // Single sign-on first: when it is on, its routes answer /signin and the password pages before accounts does.
 const ssoModule = { ...createSsoModule({ status: 'active', audience: 'member', roles: ['member'] }), core: true };
@@ -23,7 +24,7 @@ const adminCore = { ...adminModule, core: true };
 /** Every module, in order. Feature modules are added here (each in src/modules/<name>/). */
 export const allModules = [
   ssoModule, accountsModule, homeModule,
-  customersModule, registerModule, requestsModule, signingModule, deliveryModule, remindersModule, partnerviewModule, usageModule, reportsModule, integrationsModule,
+  customersModule, registerModule, requestsModule, signingModule, deliveryModule, remindersModule, partnerviewModule, usageModule, reportsModule, integrationsModule, entitlementsModule,
   adminCore, accessModule,
 ];
 
