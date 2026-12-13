@@ -118,11 +118,11 @@ export const entitlementsModule = {
   migrations: [{
     id: '001',
     tables: [
-      // product downloads downloads. reports (who, which file, under which rule, for which customer)
+      // product downloads downloads. reports; release_tag, as RELEASE is a reserved word in MySQL (who, which file, under which rule, for which customer)
       tbl('entitlements_downloads', {
-        id: 'id', customer_id: 'ref', email: 'str:254', key_prefix: 'str:16', release: 'str:200!', file: 'str:200!', rule: 'str:60!', why: 'str:20!',
+        id: 'id', customer_id: 'ref', email: 'str:254', key_prefix: 'str:16', release_tag: 'str:200!', file: 'str:200!', rule: 'str:60!', why: 'str:20!',
         at: 'time!', created_at: 'time!',
-      }, { indexes: [['customer_id', 'at'], ['release', 'file'], ['email']] }),
+      }, { indexes: [['customer_id', 'at'], ['release_tag', 'file'], ['email']] }),
       // download keys for a customer's scripts
       tbl('entitlements_keys', {
         id: 'id', customer_id: 'ref!', name: 'str:200!', key_hash: 'str:64!', prefix: 'str:16!', active: 'bool!=1', created_by: 'ref', created_at: 'time!',
@@ -151,7 +151,7 @@ export const entitlementsModule = {
         const manage = mayManageKeys(ctx, reach, account.id);
         return html`<section class="section-head"><h2>Product downloads</h2>${rows.length ? html`<a class="btn secondary small" href="/product-downloads?customer=${account.id}">All</a>` : ''}</section>
 <p class="small muted">Installation files taken from downloads.oneofficeautomation.com for this customer: the last 20.</p>
-${table(rows, [{ label: 'File', cell: (x) => html`<span class="mono">${x.file}</span>` }, { label: 'Release', cell: (x) => x.release }, { label: 'Person or key', cell: (x) => x.email || (x.key_prefix ? html`<span class="mono">${x.key_prefix}…</span>` : '') }, { label: 'When', cell: (x) => when(ctx, x.at) }], { empty: 'Nothing downloaded yet.' })}
+${table(rows, [{ label: 'File', cell: (x) => html`<span class="mono">${x.file}</span>` }, { label: 'Release', cell: (x) => x.release_tag }, { label: 'Person or key', cell: (x) => x.email || (x.key_prefix ? html`<span class="mono">${x.key_prefix}…</span>` : '') }, { label: 'When', cell: (x) => when(ctx, x.at) }], { empty: 'Nothing downloaded yet.' })}
 <section class="section-head"><h2>Download keys</h2></section>
 <p class="small muted">For scripts and unattended installs: a key downloads what this customer's licences allow, without a sign-in. Send it as <code>Authorization: Bearer &lt;key&gt;</code>. Revoke a key that is no longer needed.</p>
 ${table(keys, [{ label: 'Key', cell: (x) => html`<span class="mono">${x.prefix}…</span>` }, { label: 'Name', cell: (x) => x.name }, { label: 'Made', cell: (x) => when(ctx, x.created_at) },
@@ -194,7 +194,7 @@ ${manage ? form(ctx, `/customers/${account.id}/download-keys`, html`<div class="
         const fits = e.customers.filter((c) => meets(rule, c.licences));
         customerId = (fits.find((c) => c.own) ?? fits[0] ?? e.customers.find((c) => c.own) ?? null)?.id ?? null;
       }
-      const id = await db.insert('entitlements_downloads', { customer_id: customerId, email, key_prefix: keyPrefix, release, file, rule, why, at, created_at: now() });
+      const id = await db.insert('entitlements_downloads', { customer_id: customerId, email, key_prefix: keyPrefix, release_tag: release, file, rule, why, at, created_at: now() });
       await S.events.emit('release.downloaded', { release, file, rule, why, customer_id: customerId, email, key_prefix: keyPrefix, at });
       res.status(201).json({ id, customer_id: customerId });
     });
@@ -264,18 +264,18 @@ ${manage ? form(ctx, `/customers/${account.id}/download-keys`, html`<div class="
       const where = `${reach.staff ? '1 = 1' : w.sql}${cid ? ' AND d.customer_id = ?' : ''}`;
       const params = [...(reach.staff ? [] : w.params), ...(cid ? [cid] : [])];
       const rows = await db.all(`SELECT d.*, a.name AS customer_name FROM entitlements_downloads d LEFT JOIN customers_accounts a ON a.id = d.customer_id WHERE ${where} ORDER BY d.id DESC LIMIT 5000`, params);
-      const counts = await db.all(`SELECT d.release, d.file, COUNT(*) AS n FROM entitlements_downloads d WHERE ${where} GROUP BY d.release, d.file ORDER BY d.release DESC, n DESC`, params);
+      const counts = await db.all(`SELECT d.release_tag, d.file, COUNT(*) AS n FROM entitlements_downloads d WHERE ${where} GROUP BY d.release_tag, d.file ORDER BY d.release_tag DESC, n DESC`, params);
       if (wantsCsv(req)) {
         if (!mayExport(ctx, reach)) return res.status(403).type('text').send('Exports need the finance or licence manager role.');
-        return sendCsv(res, 'product-downloads', rows, [['Release', (x) => x.release], ['File', (x) => x.file], ['Customer', (x) => x.customer_name], ['Person', (x) => x.email], ['Key', (x) => x.key_prefix], ['Rule', (x) => x.rule], ['Why', (x) => x.why], ['When', (x) => x.at]]);
+        return sendCsv(res, 'product-downloads', rows, [['Release', (x) => x.release_tag], ['File', (x) => x.file], ['Customer', (x) => x.customer_name], ['Person', (x) => x.email], ['Key', (x) => x.key_prefix], ['Rule', (x) => x.rule], ['Why', (x) => x.why], ['When', (x) => x.at]]);
       }
       render(ctx, {
         title: 'Product downloads', wide: true,
         hero: heroSlim({ crumbs: [['/', 'Home'], 'Product downloads'], title: 'Product downloads', lead: 'Installation files taken from downloads.oneofficeautomation.com: who, which file, and why it was allowed.' }),
         body: html`<section class="section-head"><h2>Counts</h2><span class="spacer"></span>${csvLink(ctx)}</section>
-${table(counts, [{ label: 'Release', cell: (x) => x.release }, { label: 'File', cell: (x) => html`<span class="mono">${x.file}</span>` }, { label: 'Downloads', cell: (x) => String(x.n) }], { empty: 'Nothing downloaded yet.' })}
+${table(counts, [{ label: 'Release', cell: (x) => x.release_tag }, { label: 'File', cell: (x) => html`<span class="mono">${x.file}</span>` }, { label: 'Downloads', cell: (x) => String(x.n) }], { empty: 'Nothing downloaded yet.' })}
 <section class="section-head"><h2>Every download</h2></section>
-${table(rows, [{ label: 'When', cell: (x) => when(ctx, x.at) }, { label: 'File', cell: (x) => html`<span class="mono">${x.file}</span>` }, { label: 'Release', cell: (x) => x.release },
+${table(rows, [{ label: 'When', cell: (x) => when(ctx, x.at) }, { label: 'File', cell: (x) => html`<span class="mono">${x.file}</span>` }, { label: 'Release', cell: (x) => x.release_tag },
     { label: 'Customer', cell: (x) => (x.customer_id ? html`<a href="/customers/${x.customer_id}">${x.customer_name ?? x.customer_id}</a>` : '') },
     { label: 'Person or key', cell: (x) => x.email || (x.key_prefix ? html`<span class="mono">${x.key_prefix}…</span>` : '') }, { label: 'Allowed by', cell: (x) => WHY_LABEL[x.why] ?? x.why }], { empty: 'Nothing downloaded yet.' })}`,
       });

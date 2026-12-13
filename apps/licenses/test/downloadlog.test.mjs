@@ -37,6 +37,7 @@ test('a download is logged against the customer whose licence allowed it; bad bo
   assert.equal(r.json.customer_id, alpha);
   const row = await P.db.get('SELECT * FROM entitlements_downloads WHERE id = ?', [r.json.id]);
   assert.equal(row.email, 'a@alpha.test');
+  assert.equal(row.release_tag, 'v0.2.0');
   assert.match(String(row.at), /^2026-12-13.10:00:00/);
   // a staff download belongs to no customer
   assert.equal((await post(P, '/api/service/downloads', { email: 'lm@ooa.test', release: 'v0.2.0', file: 'ooa-customer-0.2.0.zip', rule: 'edition:Enterprise', why: 'staff' })).json.customer_id, null);
