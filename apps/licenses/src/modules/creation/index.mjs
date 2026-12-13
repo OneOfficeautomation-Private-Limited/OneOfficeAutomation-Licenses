@@ -46,6 +46,21 @@ const SEAT_HELP = {
   unattended_runner: 'Runs automations on its own, on a schedule or from a queue.',
   nonproduction_runner: 'For testing and development, not for live work.',
 };
+/** "About this step": why it is asked and what to know, beside each step. */
+const STEP_INFO = {
+  customer: ['The licence carries the customer\'s legal name exactly as on its account, and the customer\'s contacts can see and download it.',
+    'Only the customers you may ask for are listed. A missing company? The licence team links your e-mail address to it.'],
+  need: ['A renewal or a change makes a new licence file that replaces the old one. The register keeps both, so the history stays.',
+    'For a change, choose the licence it changes: its edition, seats and installation fill in the next steps, and you can still change them.'],
+  edition: ['The edition decides which features One CommandCenter switches on.',
+    'To move to another edition later, ask for an edition change: the new licence replaces this one.'],
+  seats: ['Each seat type is counted on its own. In One CommandCenter, administrators assign seats on Manage > Licenses.',
+    'Need more later? Ask for more seats at any time; nothing has to be guessed up front.'],
+  dates: ['Grace days: after the end date the product keeps working this many days, so a renewal can arrive in time.',
+    'Install id: leave it empty for a licence that works on any installation. To tie it to one, copy the install id (OOA-XXXX-XXXX-XXXX-XXXX) from Manage > Licenses in that One CommandCenter.'],
+  review: ['Check each answer; Change takes you back to that step and keeps everything else.',
+    'Notes are printed in the licence file itself. The message goes to the licence team only.'],
+};
 const LENGTHS = [1, 3, 12, 24, 36];
 const lengthLabel = (m) => (m === 1 ? '1 month' : m % 12 === 0 ? `${m / 12} year${m === 12 ? '' : 's'}` : `${m} months`);
 /** The day before the same date `months` later: 2027-01-01 + 12 months = 2027-12-31. */
@@ -106,6 +121,22 @@ export const creationModule = {
     };
     const editionCodes = async () => (await S.lists.items('editions')).map((e) => e.code);
 
+    /** "The whole journey": the five stages from the questions to installing the file, `at` the current one (0-4);
+     *  `step` the wizard step while at 0. Worded for the person: an approver, or someone who waits for one. */
+    const journey = async (ctx, at, { step = null } = {}) => {
+      const approver = has(ctx.user, 'requests.approve');
+      const told = Boolean(await S.settings.get('delivery.notify_ready')) && S.enabled.has('delivery');
+      const reminders = S.enabled.has('reminders');
+      const stages = [
+        ['Answer six questions', step != null ? `You are on step ${step + 1} of 6. Nothing is sent until the last step.` : 'Customer, what you need, edition, seats, dates, and a last check.'],
+        ['Approval', approver ? 'A licence manager approves it. You can approve it yourself, unless the type needs two different people.' : 'The licence team checks the terms. You get an e-mail when it is approved, or why it was declined.'],
+        ['Signing', 'The licence team signs the file with the ONEOFFICEAUTOMATION key on their signing PC. The progress page moves on by itself.'],
+        ['Download', `${told ? 'The customer\'s contacts get an e-mail when it is ready. ' : ''}Download the .lic file from the progress page or the licence page; its SHA-256 is shown so you can check the file.`],
+        ['Install', `An administrator adds the file in One CommandCenter under Manage > Licenses.${reminders ? ' Reminders go out 30 and 7 days before it ends.' : ''}`],
+      ];
+      return html`<section class="card journey"><h2>The whole journey</h2><ol>${stages.map(([t, d], i) => html`<li class="${i < at ? 'done' : i === at ? 'now' : ''}"><strong>${t}</strong>${i === at ? html` <span class="badge navy">You are here</span>` : ''}<span class="muted small">${d}</span></li>`)}</ol></section>`;
+    };
+
     const stepper = (current, data, token) => {
       const max = reached(data);
       return html`<ol class="wizard-steps" aria-label="Steps">${STEPS.map((s, i) => {
@@ -121,8 +152,10 @@ export const creationModule = {
       render(ctx, {
         title: `Create a licence: ${s.label}`, wide: true,
         hero: heroSlim({ crumbs: [['/', 'Home'], ['/create', 'Create a licence'], s.label], title: 'Create a licence', lead: `Step ${i + 1} of ${STEPS.length}` }),
-        body: html`${stepper(i, d.data, d.token)}<section class="card wizard-card"><h2>${s.title}</h2>${lead ? html`<p class="muted">${lead}</p>` : ''}
-${form(ctx, `/create/${d.token}/${key}`, body)}</section>`,
+        body: html`${stepper(i, d.data, d.token)}<div class="split"><div class="main"><section class="card wizard-card"><h2>${s.title}</h2>${lead ? html`<p class="muted">${lead}</p>` : ''}
+${form(ctx, `/create/${d.token}/${key}`, body)}</section></div>
+<aside class="side"><section class="card info"><h2>About this step</h2>${STEP_INFO[key].map((t) => html`<p class="small">${t}</p>`)}${i < STEPS.length - 1 ? html`<p class="small"><strong>Next:</strong> ${STEPS[i + 1].label.toLowerCase()}.</p>` : ''}</section>
+${await journey(ctx, 0, { step: i })}</aside></div>`,
       });
     };
     const radioCard = (name, value, current, title, desc, extra = '') => html`<label class="choice"><input type="radio" name="${name}" value="${value}"${raw(String(current ?? '') === String(value) ? ' checked' : '')}><span class="choice-body"><strong>${title}</strong>${desc ? html`<span class="muted small">${desc}</span>` : ''}${extra}</span></label>`;
@@ -137,14 +170,11 @@ ${form(ctx, `/create/${d.token}/${key}`, body)}</section>`,
         title: 'Create a licence', wide: true,
         hero: heroSlim({ crumbs: [['/', 'Home'], 'Create a licence'], title: 'Create a licence', lead: 'Six short steps: the customer, what you need, the edition, the seats and the dates, then a last check.' }),
         body: html`<div class="split"><div class="main"><section class="card">
-<h2>How it works</h2>
-<ol class="wizard-how"><li><strong>You answer six questions.</strong> Nothing is sent until the last step.</li>
-<li><strong>The licence team approves it.</strong> ${has(ctx.user, 'requests.approve') ? 'As a licence manager you can approve it yourself on the last step.' : 'You get an e-mail when it is approved.'}</li>
-<li><strong>It is signed</strong> with the ONEOFFICEAUTOMATION key, on the licence team's signing PC.</li>
-<li><strong>You download the licence file</strong> and add it to One CommandCenter.</li></ol>
+<h2>Before you start</h2>
+<p>Have to hand: the customer, the edition, how many seats of each type, and when the licence should start and end. For a licence tied to one installation, the install id from Manage > Licenses in that One CommandCenter.</p>
 ${customers.length ? form(ctx, '/create', html`${req.query.customer ? html`<input type="hidden" name="customer_id" value="${str(req.query.customer, 12)}">` : ''}${req.query.type ? html`<input type="hidden" name="type" value="${str(req.query.type, 40)}">` : ''}${req.query.licence ? html`<input type="hidden" name="licence_ref" value="${str(req.query.licence, 40)}">` : ''}<p>${button('Start')}</p>`)
     : html`<p class="muted">There is no customer account you may create a licence for. The licence team links your e-mail address to your company.</p>`}
-</section></div><aside class="side">${drafts.length ? html`<section class="card"><h2>Not finished yet</h2><ul class="plain">${drafts.map((x) => {
+</section>${await journey(ctx, -1)}</div><aside class="side">${drafts.length ? html`<section class="card"><h2>Not finished yet</h2><ul class="plain">${drafts.map((x) => {
           const data = fromJson(x.data, {});
           return html`<li><a href="/create/${x.token}/${STEP_KEYS.includes(x.step) ? x.step : 'customer'}">${names[String(data.customer_id)] ?? 'No customer yet'}</a> <span class="muted small">${when(ctx, x.updated_at)}</span></li>`;
         })}</ul></section>` : ''}<section class="card"><h2>Other ways</h2><p class="small"><a href="/requests">Your requests</a> show every licence asked for and where it is.</p></section></aside></div>`,
@@ -222,7 +252,7 @@ ${navButtons(i)}`, { lead: customers.length > 1 ? 'Choose the company the licenc
         return showStep(ctx, d, key, html`<div class="form-grid">${field('Starts on', input('starts', starts, { type: 'date', required: true }), v.type === 'renewal' && v.licence_ref ? 'The day after the current licence ends.' : 'Today, or a later day.')}</div>
 <h3>How long?</h3><div class="choices row">${LENGTHS.map((m) => radioCard('months', m, months, lengthLabel(m), ''))}${radioCard('months', 0, months, 'Until a date', '')}</div>
 <div class="form-grid">${field('Ends on (only for "Until a date")', input('expires', months ? '' : v.expires ?? '', { type: 'date' }))}${field('Grace days', input('grace_days', grace, { type: 'number', max: 2 }), `After the end, the product keeps working this many days (0 to ${MAX_GRACE}).`)}</div>
-<details class="card"><summary>Only for one installation (optional)</summary>${field('Install id', input('install_id', v.install_id ?? '', { max: 100 }), 'Empty: the licence works on any installation. The install id is under Manage > Licence in One CommandCenter.')}</details>
+<details class="card"><summary>Only for one installation (optional)</summary>${field('Install id', input('install_id', v.install_id ?? '', { max: 100 }), 'Empty: the licence works on any installation. Manage > Licenses in One CommandCenter shows the install id.')}</details>
 ${navButtons(i)}`);
       }
       // review
@@ -357,22 +387,22 @@ ${field('Message to the licence team (optional)', textarea('message', v.message 
       if (q.status === 'declined') now0 = html`<h2>Declined</h2><p>${q.decline_reason ?? ''}</p><p><a class="btn" href="/create">Start again</a></p>`;
       else if (q.status === 'requested') {
         now0 = html`<h2>Waiting for approval</h2>${mayApprove ? html`<p>Check the terms, then approve. ${q.approvals.length ? `${q.approvals.length} of 2 approvals so far.` : ''}</p>${form(ctx, `/create/track/${q.ref}/approve`, html`<p>${button('Approve and send to signing')}</p>`)}<p class="small"><a href="/requests/${q.ref}">Decline or change the terms</a> on the request.</p>`
-          : html`<p>The licence team checks the request. You get an e-mail when it is approved.</p>`}`;
+          : html`<p>The licence team checks the request. You get an e-mail when it is approved, or why it was declined.</p><p><strong>Next:</strong> once approved it is signed, and this page moves on by itself.</p>`}`;
       } else if (q.status === 'approved') {
         now0 = html`<h2>Being signed</h2>${signer ? html`<p>Licence <span class="mono">${q.licence_id}</span> waits in the signing queue. On the signing PC (the one with the ONEOFFICEAUTOMATION key) run:</p><pre><code>ooa license sync</code></pre><p class="small"><a href="/signing">The signing queue</a></p>`
-          : html`<p>The licence <span class="mono">${q.licence_id}</span> is approved and is being signed. You get an e-mail when you can download it.</p>`}
+          : html`<p>The licence <span class="mono">${q.licence_id}</span> is approved and is being signed.</p><p><strong>Next:</strong> the download button appears here once it is signed.</p>`}
 <p class="small muted" id="track-note">This page moves on by itself once it is signed.</p>`;
       } else {
         now0 = html`<h2>${q.status === 'delivered' ? 'Done' : 'Ready to download'}</h2><p>Licence <span class="mono">${q.licence_id}</span>${lic ? html` for ${lic.customer_name}, ${lic.edition}, until ${day(lic.expires)}` : ''}.</p>
 <p>${deliver ? html`<a class="btn" href="/delivery/${q.licence_id}">Download the licence file</a> ` : ''}<a class="btn secondary" href="/licences/${q.licence_id}">The licence</a></p>
-<p class="small muted">Add it in One CommandCenter under Manage > Licence.</p>`;
+<p><strong>Next:</strong> an administrator adds the file in One CommandCenter under Manage > Licenses. The licence page keeps the file and its SHA-256 if you need it again.</p>`;
       }
       render(ctx, {
         title: `${q.ref}: licence progress`, wide: true,
         hero: heroSlim({ crumbs: [['/', 'Home'], ['/create', 'Create a licence'], q.ref], title: q.customer_name, lead: `${q.edition}, ${seatLine(q.seats)}`, meta: badge(q.ref, 'outline') }),
         body: html`<ol class="wizard-steps track" aria-label="Progress">${TRACK.map((t, i) => html`<li class="${q.status === 'declined' ? '' : i < at || (i === at && i === TRACK.length - 1) ? 'done' : i === at ? 'now' : ''}"><span class="n">${(i < at || (i === at && i === TRACK.length - 1)) && q.status !== 'declined' ? raw('&#10003;') : String(i + 1)}</span><span class="l">${t.label}</span></li>`)}</ol>
 <div class="split"><div class="main"><section class="card wizard-card" id="track" data-status="${q.status}" data-poll="/create/track/${q.ref}/status">${now0}</section></div>
-<aside class="side"><section class="card"><h2>The request</h2>${kv([['Request', html`<a href="/requests/${q.ref}">${q.ref}</a>`], ['Asked', when(ctx, q.created_at)], ['Starts', day(q.starts)], ['Ends', day(q.expires)], ['Approved by', q.approved_by], ['Licence', q.licence_id]])}</section></aside></div>
+<aside class="side">${await journey(ctx, q.status === 'declined' ? -1 : { requested: 1, approved: 2, signed: 3, delivered: 4 }[q.status])}<section class="card"><h2>The request</h2>${kv([['Request', html`<a href="/requests/${q.ref}">${q.ref}</a>`], ['Asked', when(ctx, q.created_at)], ['Starts', day(q.starts)], ['Ends', day(q.expires)], ['Approved by', q.approved_by], ['Licence', q.licence_id]])}</section></aside></div>
 ${q.status === 'requested' || q.status === 'approved' ? raw('<script src="/static/creation.js" defer></script>') : ''}`,
       });
     });

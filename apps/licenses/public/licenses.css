@@ -16,8 +16,15 @@
 .wizard-card h3 { font-size: 16px; margin: 22px 0 8px; }
 .wizard-nav { display: flex; gap: 10px; justify-content: space-between; align-items: center; margin-top: 22px; flex-wrap: wrap; }
 .wizard-nav .btn:last-child { margin-left: auto; }
-.wizard-how { padding-left: 20px; }
-.wizard-how li { margin: 6px 0; }
+/* "About this step" and "The whole journey" beside each step and on the progress page */
+.card.info p { margin: 0 0 10px; }
+.journey ol { list-style: none; margin: 0; padding: 0; counter-reset: stage; }
+.journey li { counter-increment: stage; position: relative; padding: 0 0 14px 38px; display: flex; flex-direction: column; gap: 3px; }
+.journey li::before { content: counter(stage); position: absolute; left: 0; top: -1px; width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; background: var(--soft, #eef1f7); color: var(--ink-2, #334); }
+.journey li:not(:last-child)::after { content: ""; position: absolute; left: 12px; top: 28px; bottom: 2px; width: 2px; background: var(--line); }
+.journey li.done::before { content: "\2713"; background: var(--ok-bg); color: var(--ok); }
+.journey li.now::before { background: var(--navy); color: var(--white); }
+.journey li .badge { align-self: flex-start; }
 
 /* Choices: big radio cards (customer, type, edition, licence, length) */
 .choices { display: grid; gap: 10px; grid-template-columns: 1fr; }
