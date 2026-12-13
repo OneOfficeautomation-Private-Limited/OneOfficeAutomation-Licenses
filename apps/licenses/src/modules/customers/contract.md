@@ -21,3 +21,5 @@ Interface `api(S)` (reach it with `iface(S, 'customers')` from `lib/iface.mjs`):
   did not answer, so the partner part may be missing).
 - `get(id)`, `list(ids | null)`, `byPartner(code)`, `contacts(id)` → `[{ email, name, role }]`,
   `licenceName(id)` (legal name, else name).
+- Shows on a customer's page the entitlements module's `customerSection` (product downloads, download keys) when that
+  module is on.

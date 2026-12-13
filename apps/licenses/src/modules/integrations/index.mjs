@@ -14,7 +14,7 @@ import { iface, reachOf, mayExport } from '../../lib/iface.mjs';
 import { wantsCsv, csvLink, actionButton } from '../../lib/bits.mjs';
 import { stateOf } from '../../lib/licence.mjs';
 
-export const HOOK_EVENTS = ['request.approved', 'licence.delivered', 'licence.expiring'];
+export const HOOK_EVENTS = ['request.approved', 'licence.delivered', 'licence.expiring', 'release.downloaded'];
 const MAX_TRIES = 8;
 export const signBody = (secret, body) => `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`;
 
