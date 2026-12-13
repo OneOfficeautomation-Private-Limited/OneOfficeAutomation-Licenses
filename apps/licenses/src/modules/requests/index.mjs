@@ -25,6 +25,114 @@ const pad = (n) => String(n).padStart(4, '0');
 const row = (q) => (q ? { ...q, seats: fromJson(q.seats, {}), features: fromJson(q.features, []), approvals: fromJson(q.approvals, []), grace_days: Number(q.grace_days), customer_id: Number(q.customer_id) } : null);
 const TERM_FIELDS = ['edition', 'seats', 'starts', 'expires', 'grace_days', 'install_id', 'notes', 'licence_ref'];
 
+/** The request operations, used by this module's pages and offered to others (the creation wizard) through `api(S)`. */
+function makeOps(S) {
+  const db = S.db;
+  const typeLabels = async () => Object.fromEntries((await S.lists.items('request_types', { all: true })).map((t) => [t.code, t.label]));
+  const twoPerson = async (type) => String(await S.settings.get('requests.two_person_types') ?? '').split(',').map((x) => x.trim()).filter(Boolean).includes(type);
+  const approvers = () => db.all(`SELECT DISTINCT u.* FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN role_permissions rp ON rp.role_id = ur.role_id
+    WHERE rp.permission = 'requests.approve' AND u.status = 'active'`);
+
+  /** The customers a person may ask for: everyone (staff) or the ones they reach. */
+  const customersFor = async (reach) => {
+    const cs = iface(S, 'customers');
+    if (!cs) return [];
+    return (await cs.list(reach.staff ? null : reach.customerIds)).filter((c) => c.status === 'active');
+  };
+  /** Reads the terms of the form; returns { v } or { problem }. */
+  const readTerms = async (b, { reach, customerId }) => {
+    const editions = (await S.lists.items('editions')).map((e) => e.code);
+    const v = {
+      edition: editions.includes(b.edition) ? b.edition : null, seats: seatsOf(Object.fromEntries(SEAT_TYPES.map((t) => [t, b[`seat_${t}`]]))),
+      starts: str(b.starts, 10) || null, expires: str(b.expires, 10) || null, grace_days: b.grace_days === '' || b.grace_days == null ? Number(await S.settings.get('requests.default_grace')) : Number(b.grace_days),
+      install_id: str(b.install_id, 100) || null, notes: str(b.notes, 500) || null, licence_ref: str(b.licence_ref, 40) || null,
+    };
+    if (!v.edition) return { problem: 'Choose an edition.' };
+    if (v.starts && !validDay(v.starts)) return { problem: 'The start date is not a date.' };
+    if (v.expires && !validDay(v.expires)) return { problem: 'The end date is not a date.' };
+    if (!Number.isInteger(v.grace_days) || v.grace_days < 0 || v.grace_days > MAX_GRACE) return { problem: `Grace days are 0 to ${MAX_GRACE}.` };
+    if (v.install_id && !/^[\w.:-]+$/.test(v.install_id)) return { problem: 'The install id has letters, digits, dot, colon, dash and underscore only.' };
+    if (v.licence_ref) {
+      const reg = iface(S, 'register');
+      const l = reg ? await reg.get(v.licence_ref) : null;
+      if (reg && (!l || l.customer_id !== customerId || !sees(reach, l.customer_id))) return { problem: `Licence ${v.licence_ref} is not one of this customer's licences.` };
+      if (l) {
+        if (!v.starts && b.type === 'renewal') v.starts = addDays(l.expires, 1);
+        if (SEAT_TYPES.every((t) => v.seats[t] === 0)) v.seats = seatsOf(l.seats);
+        if (!v.install_id && l.install_id) v.install_id = l.install_id;
+      }
+    }
+    if (v.starts && v.expires && v.expires <= v.starts) return { problem: 'The licence must end after it starts.' };
+    return { v };
+  };
+
+  /** Raises a request for the signed-in person. Returns { ref, id } or { problem, at: 'customer' | 'type' | 'terms' }. */
+  async function raise(ctx, { customerId, type: typeCode, values, message = '' }) {
+    const reach = await reachOf(S, ctx);
+    const customer = (await customersFor(reach)).find((c) => Number(c.id) === customerId);
+    if (!customer) return { problem: 'Choose one of your customers.', at: 'customer' };
+    const type = (await S.lists.items('request_types')).find((t) => t.code === typeCode)?.code;
+    if (!type) return { problem: 'Choose the type of request.', at: 'type' };
+    const t = await readTerms({ ...values, type }, { reach, customerId });
+    if (t.problem) return { problem: t.problem, at: 'terms' };
+    const year = today().slice(0, 4);
+    const ref = `REQ-${year}-${pad(await nextCounter(db, `request-${year}`))}`;
+    const raisedAs = reach.staff ? 'staff' : (reach.ownCustomerIds ?? []).includes(customerId) ? 'customer' : 'partner';
+    const row0 = {
+      ref, type, customer_id: customerId, customer_name: customer.legal_name || customer.name, raised_by: ctx.user.id, raised_by_email: ctx.user.email, raised_as: raisedAs,
+      partner_code: raisedAs === 'partner' ? reach.partner?.code ?? customer.partner_code : customer.partner_code ?? null, ...t.v, features: [], status: 'requested', approvals: [],
+      created_at: now(), updated_at: now(),
+    };
+    const id = await db.insert('requests_requests', row0);
+    const note = str(message, 4000);
+    if (note) await db.insert('requests_comments', { request_id: id, user_id: ctx.user.id, author: ctx.user.name, body: note, internal: 0, created_at: now() });
+    await ctx.audit('request.create', 'request', ref, { changes: changes({}, flat({ type, customer_id: customerId, raised_as: raisedAs, ...t.v })) });
+    const types = await typeLabels();
+    const summary = `${row0.customer_name}, ${t.v.edition}, ${seatLine(t.v.seats)}`;
+    for (const a of await approvers()) await S.mail.queue({ to: a.email, template: 'request.new', locale: a.locale, vars: { ref, who: `${ctx.user.name} <${ctx.user.email}>`, type: types[type] ?? type, customer: row0.customer_name, summary } });
+    await S.events.emit('request.created', { id, ref, type, customer_id: customerId, raised_as: raisedAs });
+    return { ref, id };
+  }
+
+  /** Approves a request (q from get) for the signed-in approver. Returns { kind, message, licenceId? }:
+   *  kind 'decided' | 'again' | 'first' | 'error' | 'approved'. */
+  async function approve(ctx, q) {
+    if (q.status !== 'requested') return { kind: 'decided', message: 'This request is decided already.' };
+    if (q.approvals.some((a) => a.id === ctx.user.id)) return { kind: 'again', message: 'You approved it already: a second, different person must approve it.' };
+    const approvals = [...q.approvals, { id: ctx.user.id, email: ctx.user.email, at: now() }];
+    if (await twoPerson(q.type) && approvals.length < 2) {
+      await db.update('requests_requests', q.id, { approvals, updated_at: now() });
+      await ctx.audit('request.approve_first', 'request', q.ref, { changes: changes({ approvals: q.approvals.length }, { approvals: approvals.length }) });
+      return { kind: 'first', message: 'First approval recorded. A second licence manager must approve it too.' };
+    }
+    const day0 = today();
+    const issued = q.starts && q.starts > day0 ? q.starts : (q.starts ?? day0);
+    const months = Number(await S.settings.get('requests.default_months')) || 12;
+    const d = new Date(`${issued}T00:00:00Z`);
+    d.setUTCMonth(d.getUTCMonth() + months);
+    const expires = q.expires ?? addDays(d.toISOString().slice(0, 10), -1);
+    if (expires <= issued) return { kind: 'error', message: 'The licence would end before it starts: change the terms.' };
+    const cs = iface(S, 'customers');
+    const customer = (cs ? await cs.licenceName(q.customer_id) : null) ?? q.customer_name;
+    const year = day0.slice(0, 4);
+    const licenceId = `LIC-${year}-${pad(await nextCounter(db, `licence-${year}`))}`;
+    const terms = queueTerms({ id: licenceId, customer, edition: q.edition, issued, expires, grace_days: q.grace_days, seats: q.seats, install_id: q.install_id ?? '', notes: q.notes ?? '', features: q.features });
+    const approvedBy = approvals.map((a) => a.email).join(', ');
+    const after = { status: 'approved', approvals, approved_by: approvedBy, approved_at: now(), licence_id: licenceId, updated_at: now() };
+    await db.update('requests_requests', q.id, after);
+    await ctx.audit('request.approve', 'request', q.ref, { terms, changes: changes({ status: q.status, licence_id: q.licence_id, approved_by: q.approved_by }, { status: 'approved', licence_id: licenceId, approved_by: approvedBy }) });
+    if (q.raised_by_email) await S.mail.queue({ to: q.raised_by_email, template: 'request.approved', vars: { ref: q.ref, customer: q.customer_name, licence: licenceId } });
+    await S.events.emit('request.approved', {
+      request_id: q.id, ref: q.ref, type: q.type, customer_id: q.customer_id, terms, summary: summaryOf(terms), replaces: q.licence_ref ?? null,
+      requested_by: q.raised_by_email, approved_by: approvedBy,
+    });
+    return { kind: 'approved', licenceId, message: `Approved as ${licenceId}. It waits in the signing queue for the owner's PC.` };
+  }
+
+  return { typeLabels, twoPerson, approvers, customersFor, readTerms, raise, approve };
+}
+const flat = (t) => ({ ...t, seats: JSON.stringify(seatsOf(t.seats)) });
+
 export const requestsModule = {
   id: 'requests',
   name: 'Licence requests',
@@ -82,6 +190,16 @@ export const requestsModule = {
         return (await db.all(`SELECT * FROM requests_requests ${w} ORDER BY created_at DESC, id DESC`, customerIds ?? [])).map(row);
       },
       types: () => S.lists.items('request_types', { all: true }),
+      // for the creation wizard: the same checks and steps as this module's own pages
+      customersFor: (ctx) => reachOf(S, ctx).then((reach) => makeOps(S).customersFor(reach)),
+      checkTerms: async (ctx, values, { customerId, type }) => makeOps(S).readTerms({ ...values, type }, { reach: await reachOf(S, ctx), customerId }),
+      raise: (ctx, input) => makeOps(S).raise(ctx, input),
+      approve: async (ctx, ref) => {
+        const q = row(await db.get('SELECT * FROM requests_requests WHERE ref = ?', [String(ref)]));
+        if (!q || !sees(await reachOf(S, ctx), q.customer_id)) return { kind: 'missing', message: 'There is no such request.' };
+        return makeOps(S).approve(ctx, q);
+      },
+      twoPerson: (type) => makeOps(S).twoPerson(type),
     };
   },
 
@@ -105,17 +223,8 @@ export const requestsModule = {
     const db = S.db;
     const view = need(['requests.view', 'requests.raise']);
     const approver = need('requests.approve');
-    const typeLabels = async () => Object.fromEntries((await S.lists.items('request_types', { all: true })).map((t) => [t.code, t.label]));
-    const twoPerson = async (type) => String(await S.settings.get('requests.two_person_types') ?? '').split(',').map((x) => x.trim()).filter(Boolean).includes(type);
-    const approvers = () => db.all(`SELECT DISTINCT u.* FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN role_permissions rp ON rp.role_id = ur.role_id
-      WHERE rp.permission = 'requests.approve' AND u.status = 'active'`);
-
-    /** The customers a person may ask for: everyone (staff) or the ones they reach. */
-    const customersFor = async (reach) => {
-      const cs = iface(S, 'customers');
-      if (!cs) return [];
-      return (await cs.list(reach.staff ? null : reach.customerIds)).filter((c) => c.status === 'active');
-    };
+    const ops = makeOps(S);
+    const { typeLabels, twoPerson, customersFor } = ops;
     const termsFields = async (v) => {
       const editions = await S.lists.items('editions');
       return html`<div class="form-grid">
@@ -128,34 +237,8 @@ ${field('Install id', input('install_id', v.install_id, { max: 100 }), 'Empty: t
 ${field('Licence it renews or changes', input('licence_ref', v.licence_ref, { max: 40, placeholder: 'LIC-2026-0001' }))}
 </div>${field('Notes (printed in the licence)', textarea('notes', v.notes, { rows: 2, max: 500 }))}`;
     };
-    /** Reads the terms of the form; returns { v } or { problem }. */
-    const readTerms = async (b, { reach, customerId }) => {
-      const editions = (await S.lists.items('editions')).map((e) => e.code);
-      const v = {
-        edition: editions.includes(b.edition) ? b.edition : null, seats: seatsOf(Object.fromEntries(SEAT_TYPES.map((t) => [t, b[`seat_${t}`]]))),
-        starts: str(b.starts, 10) || null, expires: str(b.expires, 10) || null, grace_days: b.grace_days === '' || b.grace_days == null ? Number(await S.settings.get('requests.default_grace')) : Number(b.grace_days),
-        install_id: str(b.install_id, 100) || null, notes: str(b.notes, 500) || null, licence_ref: str(b.licence_ref, 40) || null,
-      };
-      if (!v.edition) return { problem: 'Choose an edition.' };
-      if (v.starts && !validDay(v.starts)) return { problem: 'The start date is not a date.' };
-      if (v.expires && !validDay(v.expires)) return { problem: 'The end date is not a date.' };
-      if (!Number.isInteger(v.grace_days) || v.grace_days < 0 || v.grace_days > MAX_GRACE) return { problem: `Grace days are 0 to ${MAX_GRACE}.` };
-      if (v.install_id && !/^[\w.:-]+$/.test(v.install_id)) return { problem: 'The install id has letters, digits, dot, colon, dash and underscore only.' };
-      if (v.licence_ref) {
-        const reg = iface(S, 'register');
-        const l = reg ? await reg.get(v.licence_ref) : null;
-        if (reg && (!l || l.customer_id !== customerId || !sees(reach, l.customer_id))) return { problem: `Licence ${v.licence_ref} is not one of this customer's licences.` };
-        if (l) {
-          if (!v.starts && b.type === 'renewal') v.starts = addDays(l.expires, 1);
-          if (SEAT_TYPES.every((t) => v.seats[t] === 0)) v.seats = seatsOf(l.seats);
-          if (!v.install_id && l.install_id) v.install_id = l.install_id;
-        }
-      }
-      if (v.starts && v.expires && v.expires <= v.starts) return { problem: 'The licence must end after it starts.' };
-      return { v };
-    };
+    const readTerms = ops.readTerms;
     const termsOf = (q) => ({ edition: q.edition, seats: q.seats, starts: q.starts, expires: q.expires, grace_days: q.grace_days, install_id: q.install_id, notes: q.notes, licence_ref: q.licence_ref });
-    const flat = (t) => ({ ...t, seats: JSON.stringify(seatsOf(t.seats)) });
 
     // The list (page kit, look A): search, state / type / customer / partner filters, sort, grouped by state, numbered,
     // paged in SQL. The reach (customerWhere) is the first condition, so nothing outside it is counted or shown.
@@ -203,7 +286,7 @@ ${field('Licence it renews or changes', input('licence_ref', v.licence_ref, { ma
           base: '/requests', eyebrow: 'Licences', title: 'Licence requests',
           intro: reach.staff ? 'Every request, newest first.' : 'Requests for your company and the customers you look after.',
           badges: [`${all} requests`, `${counts.requested ?? 0} waiting`],
-          actions: String(html`${has(ctx.user, 'requests.raise') ? html`<a class="btn" href="/requests/new">Ask for a licence</a>` : ''}${csvLink(ctx)}`),
+          actions: String(html`${has(ctx.user, 'requests.raise') ? html`<a class="btn" href="${S.enabled.has('creation') ? '/create' : '/requests/new'}">${S.enabled.has('creation') ? 'Create a licence' : 'Ask for a licence'}</a>` : ''}${csvLink(ctx)}`),
           search: { placeholder: 'Request, customer, person or licence' }, filters, sort, state, result,
           groups: [filterGroup('/requests', req.query, state, { label: 'State', name: 'status', options: STATE_OPTS, counts })], groupsLabel: 'State',
           columns: [
@@ -237,31 +320,10 @@ ${field('Type', select('type', types.map((t) => ({ value: t.code, label: t.label
     });
     r.post('/requests', need('requests.raise'), async (req, res) => {
       const ctx = req.ctx;
-      const reach = await reachOf(S, ctx);
       const customerId = Number(req.body.customer_id) || 0;
-      const customer = (await customersFor(reach)).find((c) => Number(c.id) === customerId);
-      if (!customer) return ctx.redirect('/requests/new', 'Choose one of your customers.', 'error');
-      const type = (await S.lists.items('request_types')).find((t) => t.code === req.body.type)?.code;
-      if (!type) return ctx.redirect('/requests/new', 'Choose the type of request.', 'error');
-      const t = await readTerms(req.body, { reach, customerId });
-      if (t.problem) return ctx.redirect(`/requests/new?customer=${customerId}`, t.problem, 'error');
-      const year = today().slice(0, 4);
-      const ref = `REQ-${year}-${pad(await nextCounter(db, `request-${year}`))}`;
-      const raisedAs = reach.staff ? 'staff' : (reach.ownCustomerIds ?? []).includes(customerId) ? 'customer' : 'partner';
-      const values = {
-        ref, type, customer_id: customerId, customer_name: customer.legal_name || customer.name, raised_by: ctx.user.id, raised_by_email: ctx.user.email, raised_as: raisedAs,
-        partner_code: raisedAs === 'partner' ? reach.partner?.code ?? customer.partner_code : customer.partner_code ?? null, ...t.v, features: [], status: 'requested', approvals: [],
-        created_at: now(), updated_at: now(),
-      };
-      const id = await db.insert('requests_requests', values);
-      const message = str(req.body.message, 4000);
-      if (message) await db.insert('requests_comments', { request_id: id, user_id: ctx.user.id, author: ctx.user.name, body: message, internal: 0, created_at: now() });
-      await ctx.audit('request.create', 'request', ref, { changes: changes({}, flat({ type, customer_id: customerId, raised_as: raisedAs, ...t.v })) });
-      const types = await typeLabels();
-      const summary = `${values.customer_name}, ${t.v.edition}, ${seatLine(t.v.seats)}`;
-      for (const a of await approvers()) await S.mail.queue({ to: a.email, template: 'request.new', locale: a.locale, vars: { ref, who: `${ctx.user.name} <${ctx.user.email}>`, type: types[type] ?? type, customer: values.customer_name, summary } });
-      await S.events.emit('request.created', { id, ref, type, customer_id: customerId, raised_as: raisedAs });
-      await ctx.redirect(`/requests/${ref}`, `Request ${ref} sent.`);
+      const out = await ops.raise(ctx, { customerId, type: req.body.type, values: req.body, message: req.body.message });
+      if (out.problem) return ctx.redirect(out.at === 'terms' ? `/requests/new?customer=${customerId}` : '/requests/new', out.problem, 'error');
+      await ctx.redirect(`/requests/${out.ref}`, `Request ${out.ref} sent.`);
     });
 
     const load = async (ctx, ref) => {
@@ -327,36 +389,8 @@ ${form(ctx, `/requests/${q.ref}/decline`, html`${field('Reason for declining', i
       const ctx = req.ctx;
       const q = await load(ctx, req.params.ref);
       if (!q) return notFound(ctx);
-      if (q.status !== 'requested') return ctx.redirect(`/requests/${q.ref}`, 'This request is decided already.', 'warn');
-      if (q.approvals.some((a) => a.id === ctx.user.id)) return ctx.redirect(`/requests/${q.ref}`, 'You approved it already: a second, different person must approve it.', 'warn');
-      const approvals = [...q.approvals, { id: ctx.user.id, email: ctx.user.email, at: now() }];
-      if (await twoPerson(q.type) && approvals.length < 2) {
-        await db.update('requests_requests', q.id, { approvals, updated_at: now() });
-        await ctx.audit('request.approve_first', 'request', q.ref, { changes: changes({ approvals: q.approvals.length }, { approvals: approvals.length }) });
-        return ctx.redirect(`/requests/${q.ref}`, 'First approval recorded. A second licence manager must approve it too.');
-      }
-      const day0 = today();
-      const issued = q.starts && q.starts > day0 ? q.starts : (q.starts ?? day0);
-      const months = Number(await S.settings.get('requests.default_months')) || 12;
-      const d = new Date(`${issued}T00:00:00Z`);
-      d.setUTCMonth(d.getUTCMonth() + months);
-      const expires = q.expires ?? addDays(d.toISOString().slice(0, 10), -1);
-      if (expires <= issued) return ctx.redirect(`/requests/${q.ref}`, 'The licence would end before it starts: change the terms.', 'error');
-      const cs = iface(S, 'customers');
-      const customer = (cs ? await cs.licenceName(q.customer_id) : null) ?? q.customer_name;
-      const year = day0.slice(0, 4);
-      const licenceId = `LIC-${year}-${pad(await nextCounter(db, `licence-${year}`))}`;
-      const terms = queueTerms({ id: licenceId, customer, edition: q.edition, issued, expires, grace_days: q.grace_days, seats: q.seats, install_id: q.install_id ?? '', notes: q.notes ?? '', features: q.features });
-      const approvedBy = approvals.map((a) => a.email).join(', ');
-      const after = { status: 'approved', approvals, approved_by: approvedBy, approved_at: now(), licence_id: licenceId, updated_at: now() };
-      await db.update('requests_requests', q.id, after);
-      await ctx.audit('request.approve', 'request', q.ref, { terms, changes: changes({ status: q.status, licence_id: q.licence_id, approved_by: q.approved_by }, { status: 'approved', licence_id: licenceId, approved_by: approvedBy }) });
-      if (q.raised_by_email) await S.mail.queue({ to: q.raised_by_email, template: 'request.approved', vars: { ref: q.ref, customer: q.customer_name, licence: licenceId } });
-      await S.events.emit('request.approved', {
-        request_id: q.id, ref: q.ref, type: q.type, customer_id: q.customer_id, terms, summary: summaryOf(terms), replaces: q.licence_ref ?? null,
-        requested_by: q.raised_by_email, approved_by: approvedBy,
-      });
-      await ctx.redirect(`/requests/${q.ref}`, `Approved as ${licenceId}. It waits in the signing queue for the owner's PC.`);
+      const out = await ops.approve(ctx, q);
+      await ctx.redirect(`/requests/${q.ref}`, out.message, { decided: 'warn', again: 'warn', error: 'error' }[out.kind]);
     });
 
     r.post('/requests/:ref/decline', approver, async (req, res) => {
