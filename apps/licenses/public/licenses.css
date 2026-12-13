@@ -1,0 +1,55 @@
+/* The licences portal's own styles, on top of brand.css, app.css and the frame kit. */
+
+/* Step indicator: the licence wizard's six steps, and the four stages after sending */
+.wizard-steps { list-style: none; margin: 0 0 18px; padding: 0; display: flex; gap: 6px; flex-wrap: wrap; }
+.wizard-steps li { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md, 10px); background: var(--card, #fff); color: var(--muted); font-size: 14px; }
+.wizard-steps li a { color: inherit; text-decoration: none; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.wizard-steps li a:hover .l { text-decoration: underline; }
+.wizard-steps .n { flex: none; width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 600; font-size: 13px; background: var(--soft, #eef1f7); color: var(--ink-2, #334); }
+.wizard-steps .l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wizard-steps li.done { color: var(--ink, #1b2a4a); }
+.wizard-steps li.done .n { background: var(--ok-bg); color: var(--ok); }
+.wizard-steps li.now { border-color: var(--navy); color: var(--navy); font-weight: 600; box-shadow: inset 0 -3px 0 var(--navy); }
+.wizard-steps li.now .n { background: var(--navy); color: var(--white); }
+
+.wizard-card { max-width: 860px; }
+.wizard-card h3 { font-size: 16px; margin: 22px 0 8px; }
+.wizard-nav { display: flex; gap: 10px; justify-content: space-between; align-items: center; margin-top: 22px; flex-wrap: wrap; }
+.wizard-nav .btn:last-child { margin-left: auto; }
+.wizard-how { padding-left: 20px; }
+.wizard-how li { margin: 6px 0; }
+
+/* Choices: big radio cards (customer, type, edition, licence, length) */
+.choices { display: grid; gap: 10px; grid-template-columns: 1fr; }
+.choices.cols { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.choices.row { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+.choice { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-md, 10px); background: var(--card, #fff); cursor: pointer; }
+.choice:hover { border-color: var(--blue, #1f5fbf); }
+.choice input { margin-top: 3px; flex: none; accent-color: var(--navy); }
+.choice:has(input:checked) { border-color: var(--navy); box-shadow: 0 0 0 1px var(--navy); background: var(--tint, #f4f6fb); }
+.choice-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.choice-body .badge { margin-left: 6px; vertical-align: 1px; }
+.choice .ticks { margin: 6px 0 0; padding: 0; list-style: none; font-size: 13px; }
+.choice .ticks li::before { content: "\2713"; color: var(--ok); margin-right: 6px; }
+
+/* Seats: one row per seat type, with its number on the right */
+.seat-rows { display: grid; gap: 8px; }
+.seat-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r-md, 10px); }
+.seat-row > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.seat-row input { width: 90px; flex: none; text-align: right; }
+
+/* Review: one block per step, each with a Change link */
+.review-block { border-bottom: 1px solid var(--line); padding: 4px 0 10px; }
+.review-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.review-head h3 { margin: 12px 0 4px; }
+
+ul.plain { list-style: none; padding: 0; margin: 0; }
+ul.plain li { margin: 6px 0; }
+
+@media (max-width: 720px) {
+  .wizard-steps { gap: 4px; }
+  .wizard-steps li { padding: 8px; justify-content: center; }
+  .wizard-steps .l { display: none; }
+  .wizard-nav .btn { flex: 1 1 auto; text-align: center; }
+  .seat-row input { width: 72px; }
+}
