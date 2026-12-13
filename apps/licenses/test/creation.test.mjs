@@ -77,6 +77,23 @@ test('a customer contact walks through the six steps and sends the request', asy
   assert.match(track.body, /creation\.js/);
 });
 
+test('every step explains itself and shows the whole journey, with where you are', async () => {
+  const base = await start(cust);
+  const need = await cust.text(`${base}/need`);
+  assert.match(need.body, /About this step/);
+  assert.match(need.body, /The whole journey/);
+  assert.match(need.body, /You are on step 2 of 6/);
+  assert.match(need.body, /<strong>Next:<\/strong> edition/);
+  assert.match(need.body, /Manage &gt; Licenses/);
+  assert.match(need.body, /You get an e-mail when it is approved/, 'worded for someone who waits for approval');
+  const lmBase = await start(lm, { customer_id: String(P.globex) });
+  assert.match((await lm.text(`${lmBase}/need`)).body, /You can approve it yourself/, 'worded for an approver');
+  const q = await P.db.get("SELECT ref FROM requests_requests WHERE customer_id = ? ORDER BY id LIMIT 1", [P.globex]);
+  const track = await cust.text(`/create/track/${q.ref}`);
+  assert.match(track.body, /The whole journey/);
+  assert.match(track.body, /<li class="now"><strong>Approval<\/strong> <span class="badge navy">You are here/);
+});
+
 test('Back keeps the answers and skips the checks; a draft is its owner\'s alone', async () => {
   const base = await start(cust);
   await step(cust, base, 'need', { type: 'new' });
