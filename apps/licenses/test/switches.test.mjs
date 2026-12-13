@@ -10,7 +10,7 @@ const PAGES = {
   customers: ['/customers', '/api/service/partner-customers?partner=x', 'Customers'], register: ['/licences', null, 'Licences'], requests: ['/requests', null, 'Requests'],
   signing: ['/signing', '/api/signing/queue', 'Signing'], delivery: ['/delivery', null, 'Downloads'], reminders: ['/reminders', null, 'Reminders'],
   partnerview: ['/partner', null, 'My customers'], usage: ['/usage', null, 'Usage'], reports: ['/reports', null, 'Reports'], integrations: ['/integrations', '/api/v1/licences', null],
-  access: ['/admin/access', null, null], entitlements: [null, '/api/service/entitlements?email=a@b.test', null],
+  access: ['/admin/access', null, null], creation: ['/create', null, 'Create a licence'], entitlements: [null, '/api/service/entitlements?email=a@b.test', null],
 };
 
 test('every feature module has a page in this test', () => {
@@ -35,7 +35,9 @@ for (const m of allModules.filter((x) => !x.core)) {
       for (const [id, [other]] of Object.entries(PAGES)) {
         if (id === m.id || id === 'partnerview' || !other) continue;
         const s = (await j.go(other)).status;
-        assert.equal(s, 200, `${id} still answers when ${m.id} is off`);
+        // a module that needs the one switched off is left out with it
+        if ((allModules.find((x) => x.id === id)?.depends ?? []).includes(m.id)) assert.equal(s, 404, `${id} is left out with ${m.id}`);
+        else assert.equal(s, 200, `${id} still answers when ${m.id} is off`);
       }
       assert.equal((await j.go('/admin')).status, 200);
     } finally { await P.close(); }

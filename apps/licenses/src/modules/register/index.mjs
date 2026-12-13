@@ -261,7 +261,7 @@ ${field('Replaces licence (without a request)', input('replaces', '', { max: 40,
         title: l.licence_id, wide: true,
         hero: heroSlim({
           crumbs: [['/', 'Home'], ['/licences', 'Licences'], l.licence_id], title: l.licence_id, lead: `${l.customer_name}, ${l.edition}`, meta: stateBadge(l),
-          actions: S.enabled.has('delivery') && l.status === 'active' ? html`<a class="btn on-navy" href="/delivery/${l.licence_id}">Download</a>` : '',
+          actions: html`${S.enabled.has('delivery') && l.status === 'active' ? html`<a class="btn on-navy" href="/delivery/${l.licence_id}">Download</a>` : ''}${S.enabled.has('creation') && l.status === 'active' && has(ctx.user, 'requests.raise') && l.customer_id ? html` <a class="btn on-navy" href="/create?customer=${l.customer_id}&amp;type=renewal&amp;licence=${l.licence_id}">Renew or change</a>` : ''}`,
         }),
         body: html`<div class="split"><div class="main">
 <h2>Terms</h2>${kv([['Licence id', html`<span class="mono">${l.licence_id}</span>`], ['Customer', l.customer_name], ['Edition', l.edition], ['Features', l.features.length ? l.features.join(', ') : 'Every feature of the edition'],

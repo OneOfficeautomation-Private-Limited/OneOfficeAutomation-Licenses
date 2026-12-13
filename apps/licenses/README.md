@@ -18,6 +18,7 @@ exports to CSV (`src/lib/csv.mjs`).
 | `customers` | End-customer accounts, contacts (linked to people by e-mail), installations; API 3.1 `GET /api/service/partner-customers` for partners. (the plan's `accounts`, renamed: `accounts` is the core people module) | `CUSTOMERS=off` |
 | `register` | Every licence with its terms, signed file, SHA-256, requester, approver, versions and "replaced by"; upload by hand; marks (withdrawn, replaced) for the record only | `REGISTER=off` |
 | `requests` | New licence, renewal, more seats, trial extension, edition change; approval (two people per type if set), comments | `REQUESTS=off` |
+| `creation` | Create a licence step by step (customer, what is needed, edition, seats, dates, review) for staff, partners and customer contacts, and follow it through approval, signing and download; uses the requests module's checks and approval | `CREATION=off` |
 | `signing` | The signing bridge for `ooa license sync` (API 3.2): devices, challenge, token, queue, upload with the public-key and terms check | `SIGNING=off` |
 | `delivery` | Signed-in download (logged), e-mail fallback, checksum, "how to install" per edition | `DELIVERY=off` |
 | `reminders` | E-mails 30 and 7 days before expiry and in grace, to contacts and partner, each once | `REMINDERS=off` |
