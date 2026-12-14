@@ -46,7 +46,8 @@
         "usage.upload": "all",
         "reports.view": "all",
         "entitlements.log": "all",
-        "demos.view": "all"
+        "demos.view": "all",
+        "releasemail.manage": "all"
       }
     },
     {
@@ -89,6 +90,7 @@
         "integrations.manage": "all",
         "entitlements.log": "all",
         "demos.view": "all",
+        "releasemail.manage": "all",
         "admin.settings": "all",
         "admin.lists": "all",
         "admin.roles": "all",
@@ -183,6 +185,14 @@
     {
       "key": "partnerview.use",
       "label": "Open the partner view (partner people)",
+      "group": "Licences",
+      "scopes": [
+        "all"
+      ]
+    },
+    {
+      "key": "releasemail.manage",
+      "label": "See release e-mail sign-ups and what was sent; check for a release now",
       "group": "Licences",
       "scopes": [
         "all"

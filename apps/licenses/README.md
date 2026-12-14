@@ -28,6 +28,7 @@ exports to CSV (`src/lib/csv.mjs`).
 | `integrations` | Webhooks (HMAC-SHA256 signed, retried) and a read API with hashed keys | `INTEGRATIONS=on` (off by default) |
 | `entitlements` | What a person's licences let them download (`GET /api/service/entitlements?email=` for downloads.); the log of product downloads it reports (customer page, Licences > Product downloads, event `release.downloaded`); download keys for scripts (customer page) | `ENTITLEMENTS=off` |
 | `demos` | Demo (not-for-resale) licences the partners portal asks for once its staff approve them: a licence id, the terms to the signing queue, the signed file back to the partners portal (`POST` and `GET /api/service/demo-licences`); Licences > Demo licences | `DEMOS=off` |
+| `releasemail` | E-mails about new releases for people who sign up on the downloads site: confirmation e-mail, one e-mail per new release (read hourly from the downloads site's `latest.json`), unsubscribe link in each; Licences > Release e-mails | `RELEASEMAIL=off` |
 
 Shared code (not modules) lives in `src/lib/`: `licence.mjs` (the product's `ooa-license-1` file: seat types, editions,
 term order, signature and terms check), `iface.mjs` (another module's interface, and who sees which customer),
@@ -40,6 +41,7 @@ the customers whose partner code is their partner company.
 
 Settings for the links: `SERVICE_KEY_DOWNLOADS` (the same value in downloads.' settings; without it the entitlements API
 answers 401 to everyone, so nobody gets a licence-only download), `SERVICE_KEY_PARTNERS` and `PARTNERS_URL` (without the key the partner view says it is not
-connected, and the partners portal cannot ask for demo licences), `VENDOR_PUBLIC_KEY` (defaults to the product's `License.VENDOR_PUBLIC_KEY`; tests pass a test key).
+connected, and the partners portal cannot ask for demo licences), `DOWNLOADS_URL` (where release e-mails read `latest.json`; default https://downloads.oneofficeautomation.com),
+`VENDOR_PUBLIC_KEY` (defaults to the product's `License.VENDOR_PUBLIC_KEY`; tests pass a test key).
 
 Sample data for a local try: `npm run seed:sample` (SQLite only; sign-ins in `data/sample-logins.txt`).

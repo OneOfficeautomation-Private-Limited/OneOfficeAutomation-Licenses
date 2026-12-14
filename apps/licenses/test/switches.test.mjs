@@ -11,7 +11,7 @@ const PAGES = {
   signing: ['/signing', '/api/signing/queue', 'Signing'], delivery: ['/delivery', null, 'Downloads'], reminders: ['/reminders', null, 'Reminders'],
   partnerview: ['/partner', null, 'My customers'], usage: ['/usage', null, 'Usage'], reports: ['/reports', null, 'Reports'], integrations: ['/integrations', '/api/v1/licences', null],
   access: ['/admin/access', null, null], creation: ['/create', null, 'Create a licence'], entitlements: [null, '/api/service/entitlements?email=a@b.test', null],
-  demos: ['/demos', '/api/service/demo-licences/LIC-2026-0001', 'Demo licences'],
+  demos: ['/demos', '/api/service/demo-licences/LIC-2026-0001', 'Demo licences'], releasemail: ['/release-mail', null, 'Release e-mails'],
 };
 
 test('every feature module has a page in this test', () => {
