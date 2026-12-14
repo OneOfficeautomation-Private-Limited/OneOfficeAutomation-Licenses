@@ -217,13 +217,14 @@ export const signingModule = {
           search: { placeholder: 'Licence, request or summary' }, filters, sort, state, result,
           groups: [filterGroup('/signing', req.query, state, { label: 'State', name: 'status', options: STATE_OPTS, counts })], groupsLabel: 'State',
           columns: [
-            { key: 'id', label: 'Queue id', width: 8, cls: 'num' },
-            { key: 'licence_id', label: 'Licence', width: 16, cls: 'mono', html: (x) => (x.status === 'signed' && S.enabled.has('register') ? `<a href="/licences/${esc(x.licence_id)}">${esc(x.licence_id)}</a>` : esc(x.licence_id)) },
-            { key: 'request_ref', label: 'Request', width: 14, html: (x) => (x.request_ref && S.enabled.has('requests') ? `<a href="/requests/${esc(x.request_ref)}">${esc(x.request_ref)}</a>` : esc(x.request_ref ?? '')) },
-            { key: 'summary', label: 'Summary', width: 30, cls: 'wrap' },
-            { key: 'status', label: 'State', width: 10, html: (x) => String(badge(QUEUE_STATES[x.status] ?? x.status, x.status === 'signed' ? 'ok' : x.status === 'waiting' ? 'warn' : '')) },
-            { key: 'refusals', label: 'Refused', width: 8, cls: 'num' },
-            ...(mng ? [{ key: 'act', label: 'Action', width: 8, html: (x) => (x.status === 'waiting' ? String(actionButton(ctx, `/signing/queue/${x.id}/cancel`, 'Cancel')) : '') }] : []),
+            // two columns besides the number, so the summary has room on a phone: the queue id, request, state,
+            // refusals and Cancel sit under the licence
+            { key: 'licence_id', label: 'Licence', width: 40, html: (x) => `<span class="ok-mono">${x.status === 'signed' && S.enabled.has('register') ? `<a href="/licences/${esc(x.licence_id)}">${esc(x.licence_id)}</a>` : esc(x.licence_id)}</span>`
+              + `<br><span class="muted small">Queue ${esc(String(x.id))}${x.request_ref ? ` · ${S.enabled.has('requests') && !String(x.request_ref).startsWith('DEMO-') ? `<a href="/requests/${esc(x.request_ref)}">${esc(x.request_ref)}</a>` : esc(x.request_ref)}` : ''}</span>`
+              + `<br>${String(badge(QUEUE_STATES[x.status] ?? x.status, x.status === 'signed' ? 'ok' : x.status === 'waiting' ? 'warn' : ''))}`
+              + (Number(x.refusals) ? ` <span class="muted small">${esc(String(x.refusals))} refused</span>` : '')
+              + (mng && x.status === 'waiting' ? ` ${String(actionButton(ctx, `/signing/queue/${x.id}/cancel`, 'Cancel'))}` : '') },
+            { key: 'summary', label: 'Summary', width: 54 },
           ],
           empty: { title: 'Nothing in the queue.' },
         }),
