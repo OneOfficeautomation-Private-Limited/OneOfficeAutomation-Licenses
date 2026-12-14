@@ -45,7 +45,8 @@
         "reminders.manage": "all",
         "usage.upload": "all",
         "reports.view": "all",
-        "entitlements.log": "all"
+        "entitlements.log": "all",
+        "demos.view": "all"
       }
     },
     {
@@ -60,7 +61,8 @@
         "signing.view": "all",
         "delivery.log": "all",
         "reports.view": "all",
-        "entitlements.log": "all"
+        "entitlements.log": "all",
+        "demos.view": "all"
       }
     },
     {
@@ -86,6 +88,7 @@
         "reports.view": "all",
         "integrations.manage": "all",
         "entitlements.log": "all",
+        "demos.view": "all",
         "admin.settings": "all",
         "admin.lists": "all",
         "admin.roles": "all",
@@ -124,6 +127,14 @@
     {
       "key": "delivery.log",
       "label": "See the download log of every licence",
+      "group": "Licences",
+      "scopes": [
+        "all"
+      ]
+    },
+    {
+      "key": "demos.view",
+      "label": "See demo licences issued to partners",
       "group": "Licences",
       "scopes": [
         "all"
