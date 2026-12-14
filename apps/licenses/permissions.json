@@ -45,7 +45,9 @@
         "reminders.manage": "all",
         "usage.upload": "all",
         "reports.view": "all",
-        "entitlements.log": "all"
+        "entitlements.log": "all",
+        "demos.view": "all",
+        "releasemail.manage": "all"
       }
     },
     {
@@ -60,7 +62,8 @@
         "signing.view": "all",
         "delivery.log": "all",
         "reports.view": "all",
-        "entitlements.log": "all"
+        "entitlements.log": "all",
+        "demos.view": "all"
       }
     },
     {
@@ -86,6 +89,8 @@
         "reports.view": "all",
         "integrations.manage": "all",
         "entitlements.log": "all",
+        "demos.view": "all",
+        "releasemail.manage": "all",
         "admin.settings": "all",
         "admin.lists": "all",
         "admin.roles": "all",
@@ -124,6 +129,14 @@
     {
       "key": "delivery.log",
       "label": "See the download log of every licence",
+      "group": "Licences",
+      "scopes": [
+        "all"
+      ]
+    },
+    {
+      "key": "demos.view",
+      "label": "See demo licences issued to partners",
       "group": "Licences",
       "scopes": [
         "all"
@@ -172,6 +185,14 @@
     {
       "key": "partnerview.use",
       "label": "Open the partner view (partner people)",
+      "group": "Licences",
+      "scopes": [
+        "all"
+      ]
+    },
+    {
+      "key": "releasemail.manage",
+      "label": "See release e-mail sign-ups and what was sent; check for a release now",
       "group": "Licences",
       "scopes": [
         "all"

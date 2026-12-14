@@ -37,7 +37,7 @@ export function configFromEnv(env = process.env) {
     // keys for the links between the portals and .com (plan section 7): NAME -> key, from SERVICE_KEY_<NAME>
     serviceKeys: Object.fromEntries(Object.entries(env).filter(([k, v]) => k.startsWith('SERVICE_KEY_') && String(v).length >= 32).map(([k, v]) => [k.slice(12).toLowerCase(), String(v)])),
     // where the other services are (plan section 7)
-    links: { com: env.COM_URL || 'https://oneofficeautomation.com', partners: env.PARTNERS_URL || 'https://partners.oneofficeautomation.com', licenses: env.LICENSES_URL || 'https://licenses.oneofficeautomation.com' },
+    links: { com: env.COM_URL || 'https://oneofficeautomation.com', partners: env.PARTNERS_URL || 'https://partners.oneofficeautomation.com', licenses: env.LICENSES_URL || 'https://licenses.oneofficeautomation.com', downloads: env.DOWNLOADS_URL || 'https://downloads.oneofficeautomation.com' },
     env,
   };
 }
